@@ -1,9 +1,10 @@
 use code_reviewer::{config, git};
 
-fn main() {
+fn main() -> Result<(), String> {
     let config = config::Config::new();
     println!("config: {:?}", config);
-
-    let git = git::Git::new();
-    println!("git: {:?}", git.get_diff());
+    let git = git::Git::new(config.changes);
+    let diff = git.get_diff()?;
+    println!("diff: {:?}", diff);
+    Ok(())
 }
