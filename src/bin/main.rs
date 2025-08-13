@@ -1,8 +1,11 @@
 use code_reviewer::{config, git, llm, reviewer, segmenter};
+use llm::OpenAIClient;
+use reviewer::Reviewer;
+use segmenter::get_segmented_file_changes;
 
 // print_line_entries pretty prints the diff result.
 fn print_line_entries(diff_result: &git::DiffResult) {
-    let file_changes = segmenter::get_segmented_file_changes(diff_result);
+    let file_changes = get_segmented_file_changes(diff_result);
     for file_change in file_changes {
         println!("\nFile: {}", file_change.file_path);
 
@@ -34,15 +37,12 @@ fn print_line_entries(diff_result: &git::DiffResult) {
 #[tokio::main]
 async fn main() -> Result<(), String> {
     let config = config::Config::new();
-
+    
     let git = git::Git::new(config.changes);
     let diff_result = git.get_diff()?;
-
-    println!(
-        "=== Code Review Changes ({:?}) ===",
-        diff_result.change_type
-    );
-
+    
+    println!("=== Code Review Changes ({:?}) ===", diff_result.change_type);
+    
     if diff_result.entries.is_empty() {
         println!("No changes to review.");
         return Ok(());
@@ -51,17 +51,76 @@ async fn main() -> Result<(), String> {
     // Print the changes locally
     print_line_entries(&diff_result);
 
-    // Get structured changes for LLM
-    let file_changes = segmenter::get_segmented_file_changes(&diff_result);
+    // Get structured changes for LLM review
+    let file_changes = get_segmented_file_changes(&diff_result);
+    
+    // Send to LLM for structured review
+    println!("\n=== Sending to LLM for Structured Review ===");
+    
+    let llm_client = OpenAIClient::default();
+    let reviewer = Reviewer::new(Box::new(llm_client), config.output_dir.to_string_lossy().to_string());
+    
+    match reviewer.review(&file_changes).await {
+        Ok(review_results) => {
+            println!("\n=== LLM Code Review (Structured) ===");
+            
+            // Print structured results
+            for result in &review_results {
+                println!("\n📁 File: {}", result.file_path);
+                
+                if result.comments.is_empty() {
+                    println!("✅ No issues found!");
+                    continue;
+                }
 
-    // Send to LLM for review
-    println!("\n=== Sending to LLM for Review ===");
+                // Group comments by type
+                let issues: Vec<_> = result.comments.iter().filter(|c| c.comment_type == "issue").collect();
+                let suggestions: Vec<_> = result.comments.iter().filter(|c| c.comment_type == "suggestion").collect();
+                let nits: Vec<_> = result.comments.iter().filter(|c| c.comment_type == "nit").collect();
 
-    let llm = llm::OpenAIClient::default();
-    let reviewer = reviewer::Reviewer::new(Box::new(llm));
-    let review = reviewer.review(&file_changes).await?;
-    println!("\n=== LLM Code Review ===");
-    println!("{}", review);
+                if !issues.is_empty() {
+                    println!("\n🚨 Issues:");
+                    for comment in issues {
+                        println!("  Line {}: {}", comment.line, comment.content);
+                    }
+                }
 
+                if !suggestions.is_empty() {
+                    println!("\n💡 Suggestions:");
+                    for comment in suggestions {
+                        println!("  Line {}: {}", comment.line, comment.content);
+                    }
+                }
+
+                if !nits.is_empty() {
+                    println!("\n🔧 Nits:");
+                    for comment in nits {
+                        println!("  Line {}: {}", comment.line, comment.content);
+                    }
+                }
+            }
+
+            // Save to JSON file using reviewer's method
+            match reviewer.save_review_to_json(&review_results) {
+                Ok(filepath) => {
+                    println!("\n💾 Review results saved to: {}", filepath);
+                }
+                Err(e) => {
+                    eprintln!("❌ Failed to save JSON file: {}", e);
+                }
+            }
+
+            // Also show as formatted string for comparison
+            println!("\n=== Formatted Review ===");
+            match reviewer.review_as_string(&file_changes).await {
+                Ok(formatted_review) => println!("{}", formatted_review),
+                Err(e) => eprintln!("Error formatting review: {}", e),
+            }
+        }
+        Err(e) => {
+            eprintln!("Error getting LLM review: {}", e);
+        }
+    }
+    
     Ok(())
 }
