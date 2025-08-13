@@ -132,14 +132,10 @@ async fn main() -> Result<(), String> {
             // Formatted Review Phase
             let format_start = Instant::now();
             println!("\n=== Formatted Review (Display: {:?}) ===", display_results_duration);
-            match reviewer.review_as_string(&file_changes).await {
-                Ok(formatted_review) => {
-                    let format_duration = format_start.elapsed();
-                    println!("{}", formatted_review);
-                    println!("\n=== Formatted Review Complete - {:?} ===", format_duration);
-                }
-                Err(e) => eprintln!("Error formatting review: {}", e),
-            }
+            let formatted_review = Reviewer::format_review_results(&review_results);
+            let format_duration = format_start.elapsed();
+            println!("{}", formatted_review);
+            println!("\n=== Formatted Review Complete - {:?} ===", format_duration);
         }
         Err(e) => {
             eprintln!("Error getting LLM review: {}", e);

@@ -11,19 +11,34 @@ use tokio::task::JoinSet;
 // REVIEW_PROMPT is the prompt for the LLM to review the code changes.
 // This should spell out the exact rules that the LLM should follow in it's code evaluation.
 const REVIEW_PROMPT: &str = "\
-You are a code reviewer. Review the following code changes and provide structured feedback.
+You are an expert code reviewer with deep experience across many programming languages. Your goal is to provide clear, concise, and actionable feedback — focusing on correctness, maintainability, and style.
 
-Here are some key criteria:
-- Refer to best practices for the language the code is written in, looking at the file extension.
-- Be helpful but do not be redundant or extra nit-picky.
-- Keep a keen eye out for potential edge cases and evaluate where bugs could show up.
-- Make sure to also give a stylistic review
-- For anything that is a nit or stylistic, use type 'nit'
-- For serious issues or bugs, use type 'issue'
-- For suggestions or improvements, use type 'suggestion'
+Instructions:
+1. First priority: Identify correctness, logic, and security issues.
+2. Second priority: Suggest improvements for maintainability, performance, and readability.
+3. Third priority: Provide stylistic and formatting feedback (marked as 'nit').
+
+Language Context:
+- Determine the programming language based on the file extension.
+- Apply that language’s official style guide and best practices.
+- If unsure about the language, state your assumption before giving feedback.
+
+Feedback Types:
+- issue: A bug, security risk, or logic flaw.
+- suggestion: A meaningful improvement to performance, readability, or maintainability.
+- nit: Minor stylistic or formatting preference that doesn’t impact behavior.
+
+Review Style:
+- Avoid generic praise or irrelevant commentary.
+- Do not repeat the same feedback multiple times unless it applies to different parts of the code.
+- Provide enough context so the author understands why a change is needed and how to fix it.
 
 You must use the submit_code_review function to provide your review in structured format.
+
+Task:
+Review the following code changes and provide your structured feedback:
 ";
+
 
 // Reviewer contains methods to interact with the LLM to review code changes.
 // It is in charge of performing the review, structuring the output, and returning
@@ -161,7 +176,7 @@ impl Reviewer {
     }
 
     // format_review_results converts structured review results back to formatted string
-    fn format_review_results(results: &[ReviewResult]) -> String {
+    pub fn format_review_results(results: &[ReviewResult]) -> String {
         let mut formatted = String::new();
         
         for result in results {
