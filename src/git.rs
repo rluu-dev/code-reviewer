@@ -1,8 +1,7 @@
-use std::process::{Command};
-use std::fmt;
-use std::fmt::{Display};
 use clap::ValueEnum;
-
+use std::fmt;
+use std::fmt::Display;
+use std::process::Command;
 
 const DEFAULT_GIT_DIFF_COMMAND: &str = "git";
 const LINE_NUMBER_MARKER: &str = "@@";
@@ -12,7 +11,7 @@ const CONTEXT_MARKER: char = ' ';
 
 #[derive(Debug, Clone, ValueEnum)]
 pub enum Changes {
-    All, 
+    All,
     Staged,
     Unstaged,
 }
@@ -57,7 +56,7 @@ impl ToString for Changes {
     fn to_string(&self) -> String {
         match self {
             Changes::All => "all".to_string(),
-            Changes::Staged => "staged".to_string(), 
+            Changes::Staged => "staged".to_string(),
             Changes::Unstaged => "unstaged".to_string(),
         }
     }
@@ -80,22 +79,22 @@ impl Git {
         match self.changes {
             Changes::All => {
                 let mut all_entries = Vec::new();
-                
+
                 // Get unstaged changes
                 let unstaged_diff = self.get_raw_diff(false)?;
                 let unstaged_entries = self.parse_diff(&unstaged_diff)?;
                 all_entries.extend(unstaged_entries);
-                
+
                 // Get staged changes
                 let staged_diff = self.get_raw_diff(true)?;
                 let staged_entries = self.parse_diff(&staged_diff)?;
                 all_entries.extend(staged_entries);
-                
+
                 Ok(DiffResult {
                     entries: all_entries,
                     change_type: Changes::All,
                 })
-            },
+            }
             Changes::Staged => {
                 let raw_diff = self.get_raw_diff(true)?;
                 let entries = self.parse_diff(&raw_diff)?;
@@ -103,7 +102,7 @@ impl Git {
                     entries,
                     change_type: Changes::Staged,
                 })
-            },
+            }
             Changes::Unstaged => {
                 let raw_diff = self.get_raw_diff(false)?;
                 let entries = self.parse_diff(&raw_diff)?;
@@ -111,7 +110,7 @@ impl Git {
                     entries,
                     change_type: Changes::Unstaged,
                 })
-            },
+            }
         }
     }
 
@@ -121,10 +120,11 @@ impl Git {
         if staged {
             command.arg("--staged");
         }
-        
-        let output = command.output()
+
+        let output = command
+            .output()
             .map_err(|e| format!("failed to run git diff: {}", e))?;
-        
+
         String::from_utf8(output.stdout)
             .map_err(|e| format!("failed to convert git diff output to string: {}", e))
     }
@@ -133,7 +133,7 @@ impl Git {
         let mut entries = Vec::new();
         let lines: Vec<&str> = diff_text.lines().collect();
         let mut i = 0;
-        
+
         while i < lines.len() {
             if lines[i].starts_with("diff --git") {
                 // Extract file path from "diff --git a/file b/file"
@@ -142,28 +142,29 @@ impl Git {
                 } else {
                     "unknown".to_string()
                 };
-                
+
                 // Find the @@ line that contains line number information
                 i += 1;
                 while i < lines.len() && !lines[i].starts_with(LINE_NUMBER_MARKER) {
                     i += 1;
                 }
-                
+
                 if i < lines.len() && lines[i].starts_with(LINE_NUMBER_MARKER) {
                     // Parse @@ -old_start,old_count +new_start,new_count @@
                     let hunk_header = lines[i];
-                    let (old_line_start, old_line_count, new_line_start, new_line_count) = 
+                    let (old_line_start, old_line_count, new_line_start, new_line_count) =
                         self.parse_hunk_header(hunk_header)?;
-                    
+
                     // Collect the diff content for this hunk with line numbers
                     i += 1;
                     let mut line_changes = Vec::new();
                     let mut current_old_line = old_line_start;
                     let mut current_new_line = new_line_start;
 
-                    while i < lines.len() && 
-                          !lines[i].starts_with("diff --git") && 
-                          !lines[i].starts_with(LINE_NUMBER_MARKER) {
+                    while i < lines.len()
+                        && !lines[i].starts_with("diff --git")
+                        && !lines[i].starts_with(LINE_NUMBER_MARKER)
+                    {
                         let line = lines[i];
                         if let Some(first_char) = line.chars().next() {
                             match first_char {
@@ -174,7 +175,7 @@ impl Git {
                                         change_type: LineChangeType::Added,
                                     });
                                     current_new_line += 1;
-                                },
+                                }
                                 REMOVED_MARKER => {
                                     line_changes.push(LineChange {
                                         line_number: current_old_line,
@@ -182,7 +183,7 @@ impl Git {
                                         change_type: LineChangeType::Removed,
                                     });
                                     current_old_line += 1;
-                                },
+                                }
                                 CONTEXT_MARKER => {
                                     line_changes.push(LineChange {
                                         line_number: current_new_line,
@@ -191,13 +192,13 @@ impl Git {
                                     });
                                     current_old_line += 1;
                                     current_new_line += 1;
-                                },
+                                }
                                 _ => {}
                             }
                         }
                         i += 1;
                     }
-                    
+
                     entries.push(DiffEntry {
                         file_path: file_path.clone(),
                         old_line_start,
@@ -206,13 +207,13 @@ impl Git {
                         new_line_count,
                         changes: line_changes,
                     });
-                    
+
                     continue;
                 }
             }
             i += 1;
         }
-        
+
         Ok(entries)
     }
 
@@ -222,32 +223,58 @@ impl Git {
         if parts.len() < 3 {
             return Err("Invalid hunk header format".to_string());
         }
-        
-        let old_part = parts[1].strip_prefix('-').ok_or("Invalid old line format")?;
-        let new_part = parts[2].strip_prefix('+').ok_or("Invalid new line format")?;
-        
+
+        let old_part = parts[1]
+            .strip_prefix('-')
+            .ok_or("Invalid old line format")?;
+        let new_part = parts[2]
+            .strip_prefix('+')
+            .ok_or("Invalid new line format")?;
+
         let (old_start, old_count) = if old_part.contains(',') {
             let mut split = old_part.split(',');
-            let start = split.next().unwrap().parse::<u32>()
+            let start = split
+                .next()
+                .unwrap()
+                .parse::<u32>()
                 .map_err(|_| "Invalid old line start")?;
-            let count = split.next().unwrap().parse::<u32>()
+            let count = split
+                .next()
+                .unwrap()
+                .parse::<u32>()
                 .map_err(|_| "Invalid old line count")?;
             (start, count)
         } else {
-            (old_part.parse::<u32>().map_err(|_| "Invalid old line start")?, 1)
+            (
+                old_part
+                    .parse::<u32>()
+                    .map_err(|_| "Invalid old line start")?,
+                1,
+            )
         };
-        
+
         let (new_start, new_count) = if new_part.contains(',') {
             let mut split = new_part.split(',');
-            let start = split.next().unwrap().parse::<u32>()
+            let start = split
+                .next()
+                .unwrap()
+                .parse::<u32>()
                 .map_err(|_| "Invalid new line start")?;
-            let count = split.next().unwrap().parse::<u32>()
+            let count = split
+                .next()
+                .unwrap()
+                .parse::<u32>()
                 .map_err(|_| "Invalid new line count")?;
             (start, count)
         } else {
-            (new_part.parse::<u32>().map_err(|_| "Invalid new line start")?, 1)
+            (
+                new_part
+                    .parse::<u32>()
+                    .map_err(|_| "Invalid new line start")?,
+                1,
+            )
         };
-        
+
         Ok((old_start, old_count, new_start, new_count))
     }
 }
