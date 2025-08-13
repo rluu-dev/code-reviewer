@@ -2,6 +2,9 @@ use crate::llm::LLM;
 use crate::llm_tools::{Tool, ReviewResult};
 use crate::segmenter::FileChanges;
 use serde_json;
+use chrono::Utc;
+use std::fs;
+use std::path::Path;
 
 // REVIEW_PROMPT is the prompt for the LLM to review the code changes.
 // This should spell out the exact rules that the LLM should follow in it's code evaluation.
@@ -25,12 +28,13 @@ You must use the submit_code_review function to provide your review in structure
 // it to the caller. 
 pub struct Reviewer {
     llm: Box<dyn LLM>,
+    output_dir: String,
 }
 
 impl Reviewer {
     // new creates a new Reviewer struct.
-    pub fn new(llm: Box<dyn LLM>) -> Self {
-        Self { llm }
+    pub fn new(llm: Box<dyn LLM>, output_dir: String) -> Self {
+        Self { llm, output_dir }
     }
 
     // review performs a code review on the given changes and returns the results.
@@ -61,6 +65,31 @@ impl Reviewer {
     pub async fn review_as_string(&self, changes: &[FileChanges]) -> Result<String, String> {
         let results = self.review(changes).await?;
         Ok(Self::format_review_results(&results))
+    }
+
+    // save_review_to_json saves the review results to a JSON file with a timestamp
+    pub fn save_review_to_json(&self, review_results: &[ReviewResult]) -> Result<String, String> {
+        // Create outputs directory if it doesn't exist
+        let output_dir = Path::new(&self.output_dir);
+        if !output_dir.exists() {
+            fs::create_dir_all(output_dir)
+                .map_err(|e| format!("Failed to create outputs directory: {}", e))?;
+        }
+
+        // Generate timestamp-based filename
+        let timestamp = Utc::now().format("%Y%m%d_%H%M%S").to_string();
+        let filename = format!("code_review_{}.json", timestamp);
+        let filepath = output_dir.join(&filename);
+
+        // Convert to JSON
+        let json_output = serde_json::to_string_pretty(review_results)
+            .map_err(|e| format!("Failed to serialize review results: {}", e))?;
+
+        // Write to file
+        fs::write(&filepath, json_output)
+            .map_err(|e| format!("Failed to write JSON file: {}", e))?;
+
+        Ok(filepath.to_string_lossy().to_string())
     }
 
     // format_single_file_for_review creates a formatted string for a single file's changes
