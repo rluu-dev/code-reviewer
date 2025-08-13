@@ -1,31 +1,23 @@
 use crate::llm::LLM;
+use crate::llm_tools::{Tool, ReviewResult};
 use crate::segmenter::FileChanges;
+use serde_json;
 
 // REVIEW_PROMPT is the prompt for the LLM to review the code changes.
 // This should spell out the exact rules that the LLM should follow in it's code evaluation.
 const REVIEW_PROMPT: &str = "\
-Give this a code review and make sure to specify which lines your comment is on:
+You are a code reviewer. Review the following code changes and provide structured feedback.
 
 Here are some key criteria:
 - Refer to best practices for the language the code is written in, looking at the file extension.
 - Be helpful but do not be redundant or extra nit-picky.
 - Keep a keen eye out for potential edge cases and evaluate where bugs could show up.
 - Make sure to also give a stylistic review
-- For anything that is a nit or stylistic, prefix with `nit: `
+- For anything that is a nit or stylistic, use type 'nit'
+- For serious issues or bugs, use type 'issue'
+- For suggestions or improvements, use type 'suggestion'
 
-Output Format:
-
-{
-  \"file_path\": \"<path>\",
-  \"comments\": [
-    {
-      \"line\": <number>,
-      \"content\": \"<comment>\",
-      \"type\": \"<comment_type>\"  // \"suggestion\", \"issue\", \"nit\"
-    },
-    // Additional comments...
-  ]
-}
+You must use the submit_code_review function to provide your review in structured format.
 ";
 
 // Reviewer contains methods to interact with the LLM to review code changes.
@@ -42,45 +34,115 @@ impl Reviewer {
     }
 
     // review performs a code review on the given changes and returns the results.
-    // This interacts with an LLM to perform the code review and then get the result as the string result.
-    pub async fn review(&self, changes: &[FileChanges]) -> Result<String, String> {
-        let changes_text = Self::format_changes_for_review(&changes);
-        let prompt = format!("{}\n{}", REVIEW_PROMPT, changes_text);
-        self.llm.complete(&prompt).await
+    // This interacts with an LLM to perform the code review and then get the result as structured JSON.
+    pub async fn review(&self, changes: &[FileChanges]) -> Result<Vec<ReviewResult>, String> {
+        let mut all_results = Vec::new();
+
+        // Process each file separately to get structured output
+        for file_change in changes {
+            let changes_text = Self::format_single_file_for_review(file_change);
+            let prompt = format!("{}\n{}", REVIEW_PROMPT, changes_text);
+            
+            // Register and use the code review tool
+            let tools = vec![Tool::code_review_tool()];
+            let response = self.llm.complete_with_tools(&prompt, &tools).await?;
+            
+            // Parse the structured JSON response
+            let review_result: ReviewResult = serde_json::from_str(&response)
+                .map_err(|e| format!("Failed to parse review result: {}", e))?;
+            
+            all_results.push(review_result);
+        }
+
+        Ok(all_results)
     }
 
-    // format_changes_for_review creates a formatted string of changes for LLM review.
-    fn format_changes_for_review(file_changes: &[FileChanges]) -> String {
+    // Legacy method for backward compatibility - returns formatted string
+    pub async fn review_as_string(&self, changes: &[FileChanges]) -> Result<String, String> {
+        let results = self.review(changes).await?;
+        Ok(Self::format_review_results(&results))
+    }
+
+    // format_single_file_for_review creates a formatted string for a single file's changes
+    fn format_single_file_for_review(file_change: &FileChanges) -> String {
         let mut formatted = String::new();
+        formatted.push_str(&format!("File: {}\n", file_change.file_path));
 
-        for file_change in file_changes {
-            formatted.push_str(&format!("\nFile: {}\n", file_change.file_path));
+        if !file_change.changes.modified_changes.is_empty() {
+            formatted.push_str("\nModified Lines:\n");
+            for (old, new) in &file_change.changes.modified_changes {
+                formatted.push_str(&format!("  Line {}: - {}\n", old.line_number, old.content));
+                formatted.push_str(&format!("  Line {}: + {}\n", new.line_number, new.content));
+            }
+        }
 
-            if !file_change.changes.modified_changes.is_empty() {
-                formatted.push_str("\nModified Lines:\n");
-                for (old, new) in &file_change.changes.modified_changes {
-                    formatted.push_str(&format!("  Line {}: - {}\n", old.line_number, old.content));
-                    formatted.push_str(&format!("  Line {}: + {}\n", new.line_number, new.content));
+        if !file_change.changes.added_changes.is_empty() {
+            formatted.push_str("\nAdded Lines:\n");
+            for change in &file_change.changes.added_changes {
+                formatted.push_str(&format!(
+                    "  Line {}: + {}\n",
+                    change.line_number, change.content
+                ));
+            }
+        }
+
+        if !file_change.changes.removed_changes.is_empty() {
+            formatted.push_str("\nRemoved Lines:\n");
+            for change in &file_change.changes.removed_changes {
+                formatted.push_str(&format!(
+                    "  Line {}: - {}\n",
+                    change.line_number, change.content
+                ));
+            }
+        }
+
+        formatted
+    }
+
+    // format_review_results converts structured review results back to formatted string
+    fn format_review_results(results: &[ReviewResult]) -> String {
+        let mut formatted = String::new();
+        
+        for result in results {
+            formatted.push_str(&format!("\n=== Review for {} ===\n", result.file_path));
+            
+            if result.comments.is_empty() {
+                formatted.push_str("No issues found.\n");
+                continue;
+            }
+
+            // Group by type
+            let mut issues = Vec::new();
+            let mut suggestions = Vec::new();
+            let mut nits = Vec::new();
+
+            for comment in &result.comments {
+                match comment.comment_type.as_str() {
+                    "issue" => issues.push(comment),
+                    "suggestion" => suggestions.push(comment),
+                    "nit" => nits.push(comment),
+                    _ => suggestions.push(comment), // fallback
                 }
             }
 
-            if !file_change.changes.added_changes.is_empty() {
-                formatted.push_str("\nAdded Lines:\n");
-                for change in &file_change.changes.added_changes {
-                    formatted.push_str(&format!(
-                        "  Line {}: + {}\n",
-                        change.line_number, change.content
-                    ));
+            if !issues.is_empty() {
+                formatted.push_str("\n🚨 Issues:\n");
+                for comment in issues {
+                    formatted.push_str(&format!("  Line {}: {}\n", comment.line, comment.content));
                 }
             }
 
-            if !file_change.changes.removed_changes.is_empty() {
-                formatted.push_str("\nRemoved Lines:\n");
-                for change in &file_change.changes.removed_changes {
-                    formatted.push_str(&format!(
-                        "  Line {}: - {}\n",
-                        change.line_number, change.content
-                    ));
+            if !suggestions.is_empty() {
+                formatted.push_str("\n💡 Suggestions:\n");
+                for comment in suggestions {
+                    formatted.push_str(&format!("  Line {}: {}\n", comment.line, comment.content));
+                }
+            }
+
+            if !nits.is_empty() {
+                formatted.push_str("\n🔧 Nits:\n");
+                for comment in nits {
+                    formatted.push_str(&format!("  Line {}: {}\n", comment.line, comment.content));
                 }
             }
         }
