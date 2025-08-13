@@ -1,4 +1,6 @@
-- Get line numbers that changes map to
 - Integrate OpenAI and claude helpers and a shared trait that does LLM things
 - Create a review struct item that returns the line position of changes, what needs to change, and suggested changes here
+
+- Allow people to file filter based on regexes
+
 - Add a "fixup-mode" that can essentially work in a loop to achieve this
