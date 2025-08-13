@@ -5,6 +5,8 @@ use serde_json;
 use chrono::Utc;
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
+use tokio::task::JoinSet;
 
 // REVIEW_PROMPT is the prompt for the LLM to review the code changes.
 // This should spell out the exact rules that the LLM should follow in it's code evaluation.
@@ -27,38 +29,68 @@ You must use the submit_code_review function to provide your review in structure
 // It is in charge of performing the review, structuring the output, and returning
 // it to the caller. 
 pub struct Reviewer {
-    llm: Box<dyn LLM>,
+    llm: Arc<dyn LLM + Send + Sync>,
     output_dir: String,
 }
 
 impl Reviewer {
     // new creates a new Reviewer struct.
-    pub fn new(llm: Box<dyn LLM>, output_dir: String) -> Self {
-        Self { llm, output_dir }
+    pub fn new(llm: Box<dyn LLM + Send + Sync>, output_dir: String) -> Self {
+        Self { 
+            llm: Arc::from(llm), 
+            output_dir 
+        }
     }
 
     // review performs a code review on the given changes and returns the results.
-    // This interacts with an LLM to perform the code review and then get the result as structured JSON.
+    // This interacts with an LLM to perform the code review and processes files in parallel.
     pub async fn review(&self, changes: &[FileChanges]) -> Result<Vec<ReviewResult>, String> {
-        let mut all_results = Vec::new();
+        let mut join_set = JoinSet::new();
 
-        // Process each file separately to get structured output
+        // Spawn concurrent tasks for each file
         for file_change in changes {
-            let changes_text = Self::format_single_file_for_review(file_change);
-            let prompt = format!("{}\n{}", REVIEW_PROMPT, changes_text);
+            let llm = Arc::clone(&self.llm);
+            let file_change = file_change.clone();
             
-            // Register and use the code review tool
-            let tools = vec![Tool::code_review_tool()];
-            let response = self.llm.complete_with_tools(&prompt, &tools).await?;
-            
-            // Parse the structured JSON response
-            let review_result: ReviewResult = serde_json::from_str(&response)
-                .map_err(|e| format!("Failed to parse review result: {}", e))?;
-            
-            all_results.push(review_result);
+            join_set.spawn(async move {
+                Self::review_single_file(llm, file_change).await
+            });
+        }
+
+        // Collect results as they complete
+        let mut all_results = Vec::new();
+        while let Some(result) = join_set.join_next().await {
+            match result {
+                Ok(review_result) => {
+                    match review_result {
+                        Ok(result) => all_results.push(result),
+                        Err(e) => return Err(format!("Review failed for file: {}", e)),
+                    }
+                }
+                Err(e) => return Err(format!("Task join error: {}", e)),
+            }
         }
 
         Ok(all_results)
+    }
+
+    // review_single_file reviews a single file using the LLM
+    async fn review_single_file(
+        llm: Arc<dyn LLM + Send + Sync>, 
+        file_change: FileChanges
+    ) -> Result<ReviewResult, String> {
+        let changes_text = Self::format_single_file_for_review(&file_change);
+        let prompt = format!("{}\n{}", REVIEW_PROMPT, changes_text);
+        
+        // Register and use the code review tool
+        let tools = vec![Tool::code_review_tool()];
+        let response = llm.complete_with_tools(&prompt, &tools).await?;
+        
+        // Parse the structured JSON response
+        let review_result: ReviewResult = serde_json::from_str(&response)
+            .map_err(|e| format!("Failed to parse review result: {}", e))?;
+        
+        Ok(review_result)
     }
 
     // Legacy method for backward compatibility - returns formatted string
@@ -157,21 +189,21 @@ impl Reviewer {
             if !issues.is_empty() {
                 formatted.push_str("\n🚨 Issues:\n");
                 for comment in issues {
-                    formatted.push_str(&format!("  Line {}: {}\n", comment.line, comment.content));
+                    formatted.push_str(&format!("  {}:{}: {}\n", result.file_path, comment.line, comment.content));
                 }
             }
 
             if !suggestions.is_empty() {
                 formatted.push_str("\n💡 Suggestions:\n");
                 for comment in suggestions {
-                    formatted.push_str(&format!("  Line {}: {}\n", comment.line, comment.content));
+                    formatted.push_str(&format!("  {}:{}: {}\n", result.file_path, comment.line, comment.content));
                 }
             }
 
             if !nits.is_empty() {
                 formatted.push_str("\n🔧 Nits:\n");
                 for comment in nits {
-                    formatted.push_str(&format!("  Line {}: {}\n", comment.line, comment.content));
+                    formatted.push_str(&format!("  {}:{}: {}\n", result.file_path, comment.line, comment.content));
                 }
             }
         }

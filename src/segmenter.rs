@@ -2,6 +2,7 @@ use crate::git;
 use crate::git::{LineChange, LineChangeType};
 
 // FileChanges is a struct that contains the segmented file changes for a given file.
+#[derive(Clone)]
 pub struct FileChanges {
     pub file_path: String,
     pub changes: SegmentedLineChanges,

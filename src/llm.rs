@@ -8,8 +8,9 @@ use crate::llm_tools::Tool;
  * LLM (Trait)
  */
 // LLM is a trait that defines the interface for an LLM.
+// We want to use LLM in a thread-safe way, so we implement Send + Sync.
 #[async_trait]
-pub trait LLM {
+pub trait LLM: Send + Sync {
     async fn complete(&self, prompt: &str) -> Result<String, String>;
     async fn complete_with_tools(&self, prompt: &str, tools: &[Tool]) -> Result<String, String>;
 }
