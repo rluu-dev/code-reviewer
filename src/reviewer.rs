@@ -95,7 +95,7 @@ impl Reviewer {
         file_change: FileChanges
     ) -> Result<ReviewResult, String> {
         let changes_text = Self::format_single_file_for_review(&file_change);
-        let prompt = format!("{}\n{}", REVIEW_PROMPT, changes_text);
+        let prompt = format!("{}\n{:?}", REVIEW_PROMPT, changes_text);
         
         // Register and use the code review tool
         let tools = vec![Tool::code_review_tool()];
@@ -140,9 +140,15 @@ impl Reviewer {
     }
 
     // format_single_file_for_review creates a formatted string for a single file's changes
-    fn format_single_file_for_review(file_change: &FileChanges) -> String {
+    fn format_single_file_for_review(file_change: &FileChanges) -> Result<String, String> {
         let mut formatted = String::new();
         formatted.push_str(&format!("File: {}\n", file_change.file_path));
+
+        // Pass in the full file for context to make the review even better.
+        formatted.push_str("Full file for additional context:\n");
+        let contents = fs::read_to_string(&file_change.file_path).map_err(|e| format!("Failed to read file: {}", e))?;
+        formatted.push_str(&contents);
+        // TODO: consider adding related files to waht was changed.
 
         if !file_change.changes.modified_changes.is_empty() {
             formatted.push_str("\nModified Lines:\n");
@@ -172,7 +178,7 @@ impl Reviewer {
             }
         }
 
-        formatted
+        Ok(formatted)
     }
 
     // format_review_results converts structured review results back to formatted string
