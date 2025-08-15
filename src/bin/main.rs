@@ -47,8 +47,17 @@ async fn main() -> Result<(), String> {
     let changes = config.changes.clone();
     let file_filter = config.file_filter.clone();
     let output_dir = config.output_dir.clone();
+    let repo_path = config.path.clone();
 
-    let git = git::Git::new(changes, file_filter);
+    let git = if repo_path.to_string_lossy() != "./" {
+        git::Git::new_with_path(
+            changes,
+            file_filter,
+            repo_path.to_string_lossy().to_string(),
+        )
+    } else {
+        git::Git::new(changes, file_filter)
+    };
     let diff_result = git.get_diff()?;
     let config_duration = config_start.elapsed();
 

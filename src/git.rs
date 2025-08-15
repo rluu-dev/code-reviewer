@@ -66,6 +66,7 @@ pub struct Git {
     command_name: String,
     changes: Changes,
     file_path_filter: String,
+    repo_path: Option<String>,
 }
 
 impl Git {
@@ -74,6 +75,16 @@ impl Git {
             command_name: DEFAULT_GIT_DIFF_COMMAND.to_string(),
             changes: changes,
             file_path_filter: file_filter,
+            repo_path: None,
+        }
+    }
+
+    pub fn new_with_path(changes: Changes, file_filter: String, repo_path: String) -> Self {
+        Self {
+            command_name: DEFAULT_GIT_DIFF_COMMAND.to_string(),
+            changes: changes,
+            file_path_filter: file_filter,
+            repo_path: Some(repo_path),
         }
     }
 
@@ -118,6 +129,13 @@ impl Git {
 
     fn get_raw_diff(&self, staged: bool) -> Result<String, String> {
         let mut command = Command::new(&self.command_name);
+
+        // Add -C flag if repo_path is specified
+        if let Some(ref repo_path) = self.repo_path {
+            command.arg("-C");
+            command.arg(repo_path);
+        }
+
         command.arg("diff");
         command.arg("--unified=3"); // Add more context lines
         if staged {
@@ -133,8 +151,10 @@ impl Git {
             .output()
             .map_err(|e| format!("failed to run git diff: {}", e))?;
 
-        String::from_utf8(output.stdout)
-            .map_err(|e| format!("failed to convert git diff output to string: {}", e))
+        let diff_output = String::from_utf8(output.stdout)
+            .map_err(|e| format!("failed to convert git diff output to string: {}", e))?;
+
+        Ok(diff_output)
     }
 
     fn parse_diff(&self, diff_text: &str) -> Result<Vec<DiffEntry>, String> {
@@ -145,11 +165,22 @@ impl Git {
         while i < lines.len() {
             if lines[i].starts_with("diff --git") {
                 // Extract file path from "diff --git a/file b/file"
-                let file_path = if let Some(parts) = lines[i].split_whitespace().nth(3) {
+                let mut file_path = if let Some(parts) = lines[i].split_whitespace().nth(3) {
                     parts.strip_prefix("b/").unwrap_or(parts).to_string()
                 } else {
                     "unknown".to_string()
                 };
+
+                // If we have a repo_path, prepend it to make the file path absolute
+                // Only if the file_path is not already absolute
+                if let Some(ref repo_path) = self.repo_path {
+                    use std::path::Path;
+                    let path_obj = Path::new(&file_path);
+                    if !path_obj.is_absolute() {
+                        let path = Path::new(repo_path).join(&file_path);
+                        file_path = path.to_string_lossy().to_string();
+                    }
+                }
 
                 // Collect all hunks for this file
                 let mut all_line_changes = Vec::new();

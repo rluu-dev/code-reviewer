@@ -96,7 +96,8 @@ impl Reviewer {
         llm: Arc<dyn LLM + Send + Sync>,
         file_change: FileChanges,
     ) -> Result<ReviewResult, String> {
-        let changes_text = Self::format_single_file_for_review(&file_change);
+        let changes_text = Self::format_single_file_for_review(&file_change)
+            .map_err(|e| format!("Cannot review file '{}': {}", file_change.file_path, e))?;
         let prompt = format!("{}\n{:?}", REVIEW_PROMPT, changes_text);
 
         // Register and use the code review tool
