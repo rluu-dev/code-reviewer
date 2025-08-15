@@ -32,6 +32,7 @@ Review Style:
 - Avoid generic praise or irrelevant commentary.
 - Do not repeat the same feedback multiple times unless it applies to different parts of the code.
 - Provide enough context so the author understands why a change is needed and how to fix it.
+- Only provide commentary on modified, removed, or added lines. Do not provide commentary on context lines, unless the context is relevant to the changed lines.
 
 You must use the submit_code_review function to provide your review in structured format.
 

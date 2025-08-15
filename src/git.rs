@@ -65,13 +65,15 @@ impl ToString for Changes {
 pub struct Git {
     command_name: String,
     changes: Changes,
+    file_path_filter: String,
 }
 
 impl Git {
-    pub fn new(changes: Changes) -> Self {
+    pub fn new(changes: Changes, file_filter: String) -> Self {
         Self {
             command_name: DEFAULT_GIT_DIFF_COMMAND.to_string(),
             changes: changes,
+            file_path_filter: file_filter,
         }
     }
 
@@ -120,6 +122,13 @@ impl Git {
         if staged {
             command.arg("--staged");
         }
+
+        // These need to be separate args, otherwise the "--" and
+        // file filter won't be parsed and executed correctly.
+        command.arg("--");
+        command.arg(&self.file_path_filter);
+
+        println!("Running git diff with command: {:?}", command);
 
         let output = command
             .output()

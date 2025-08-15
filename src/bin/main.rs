@@ -42,7 +42,7 @@ async fn main() -> Result<(), String> {
     // Configuration and Git Diff Phase
     let config_start = Instant::now();
     let config = config::Config::new();
-    let git = git::Git::new(config.changes);
+    let git = git::Git::new(config.changes, config.file_filter);
     let diff_result = git.get_diff()?;
     let config_duration = config_start.elapsed();
     

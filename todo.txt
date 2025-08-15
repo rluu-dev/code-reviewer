@@ -1,6 +1,10 @@
+# Pulling in references
 - Build out way to pull in references from other files using grep or similar approaches
 - Use a rust parser so we can parse out files and get the tree of dependencies and which files
 
-- Allow people to file filter based on regexes
+# UX and usability
+- Suggested commit message
 
+# Modes
+- Edit mode to add changes
 - Add a "fixup-mode" that can essentially work in a loop to achieve this
