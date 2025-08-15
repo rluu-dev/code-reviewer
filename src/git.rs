@@ -119,6 +119,7 @@ impl Git {
     fn get_raw_diff(&self, staged: bool) -> Result<String, String> {
         let mut command = Command::new(&self.command_name);
         command.arg("diff");
+        command.arg("--unified=3"); // Add more context lines
         if staged {
             command.arg("--staged");
         }
@@ -127,8 +128,6 @@ impl Git {
         // file filter won't be parsed and executed correctly.
         command.arg("--");
         command.arg(&self.file_path_filter);
-
-        println!("Running git diff with command: {:?}", command);
 
         let output = command
             .output()
@@ -152,77 +151,80 @@ impl Git {
                     "unknown".to_string()
                 };
 
-                // Find the @@ line that contains line number information
+                // Collect all hunks for this file
+                let mut all_line_changes = Vec::new();
                 i += 1;
-                while i < lines.len() && !lines[i].starts_with(LINE_NUMBER_MARKER) {
-                    i += 1;
-                }
 
-                if i < lines.len() && lines[i].starts_with(LINE_NUMBER_MARKER) {
-                    // Parse @@ -old_start,old_count +new_start,new_count @@
-                    let hunk_header = lines[i];
-                    let (old_line_start, old_line_count, new_line_start, new_line_count) =
-                        self.parse_hunk_header(hunk_header)?;
+                // Process all hunks for this file
+                while i < lines.len() && !lines[i].starts_with("diff --git") {
+                    if lines[i].starts_with(LINE_NUMBER_MARKER) {
+                        // Parse @@ -old_start,old_count +new_start,new_count @@
+                        let hunk_header = lines[i];
+                        let (old_line_start, old_line_count, new_line_start, new_line_count) =
+                            self.parse_hunk_header(hunk_header)?;
 
-                    // Collect the diff content for this hunk with line numbers
-                    i += 1;
-                    let mut line_changes = Vec::new();
-                    let mut current_old_line = old_line_start;
-                    let mut current_new_line = new_line_start;
+                        // Collect the diff content for this hunk with line numbers
+                        i += 1;
+                        let mut current_old_line = old_line_start;
+                        let mut current_new_line = new_line_start;
 
-                    while i < lines.len()
-                        && !lines[i].starts_with("diff --git")
-                        && !lines[i].starts_with(LINE_NUMBER_MARKER)
-                    {
-                        let line = lines[i];
-                        if let Some(first_char) = line.chars().next() {
-                            match first_char {
-                                ADDED_MARKER => {
-                                    line_changes.push(LineChange {
-                                        line_number: current_new_line,
-                                        content: line[1..].to_string(),
-                                        change_type: LineChangeType::Added,
-                                    });
-                                    current_new_line += 1;
+                        while i < lines.len()
+                            && !lines[i].starts_with("diff --git")
+                            && !lines[i].starts_with(LINE_NUMBER_MARKER)
+                        {
+                            let line = lines[i];
+                            if let Some(first_char) = line.chars().next() {
+                                match first_char {
+                                    ADDED_MARKER => {
+                                        all_line_changes.push(LineChange {
+                                            line_number: current_new_line,
+                                            content: line[1..].to_string(),
+                                            change_type: LineChangeType::Added,
+                                        });
+                                        current_new_line += 1;
+                                    }
+                                    REMOVED_MARKER => {
+                                        all_line_changes.push(LineChange {
+                                            line_number: current_old_line,
+                                            content: line[1..].to_string(),
+                                            change_type: LineChangeType::Removed,
+                                        });
+                                        current_old_line += 1;
+                                    }
+                                    CONTEXT_MARKER => {
+                                        all_line_changes.push(LineChange {
+                                            line_number: current_new_line,
+                                            content: line[1..].to_string(),
+                                            change_type: LineChangeType::Context,
+                                        });
+                                        current_old_line += 1;
+                                        current_new_line += 1;
+                                    }
+                                    _ => {}
                                 }
-                                REMOVED_MARKER => {
-                                    line_changes.push(LineChange {
-                                        line_number: current_old_line,
-                                        content: line[1..].to_string(),
-                                        change_type: LineChangeType::Removed,
-                                    });
-                                    current_old_line += 1;
-                                }
-                                CONTEXT_MARKER => {
-                                    line_changes.push(LineChange {
-                                        line_number: current_new_line,
-                                        content: line[1..].to_string(),
-                                        change_type: LineChangeType::Context,
-                                    });
-                                    current_old_line += 1;
-                                    current_new_line += 1;
-                                }
-                                _ => {}
                             }
+                            i += 1;
                         }
+                    } else {
                         i += 1;
                     }
-
+                }
+                // Create a single entry for the entire file with all hunks combined
+                if !all_line_changes.is_empty() {
                     entries.push(DiffEntry {
                         file_path: file_path.clone(),
-                        old_line_start,
-                        old_line_count,
-                        new_line_start,
-                        new_line_count,
-                        changes: line_changes,
+                        old_line_start: 0, // Not meaningful when combining hunks
+                        old_line_count: 0,
+                        new_line_start: 0,
+                        new_line_count: 0,
+                        changes: all_line_changes,
                     });
-
-                    continue;
                 }
+
+                continue;
             }
             i += 1;
         }
-
         Ok(entries)
     }
 

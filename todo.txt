@@ -8,3 +8,7 @@
 # Modes
 - Edit mode to add changes
 - Add a "fixup-mode" that can essentially work in a loop to achieve this
+
+# Testing
+- Unit testing for git diff logic 
+- Integration testing with reviewer logic
