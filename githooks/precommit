@@ -1,0 +1,18 @@
+# Pre-commit hook to run cargo fmt
+# This ensures all Rust code is properly formatted before committing
+
+set -e
+
+echo "Running cargo fmt..."
+
+# Check if cargo fmt would make changes
+if ! cargo fmt --check; then
+    echo "❌ Code formatting issues found!"
+    echo "Running cargo fmt to fix formatting..."
+    cargo fmt
+    echo "✅ Code has been formatted. Please review changes and commit again."
+    exit 1
+fi
+
+echo "✅ Code formatting looks good!"
+exit 0
