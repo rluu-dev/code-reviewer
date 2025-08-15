@@ -38,23 +38,25 @@ fn print_line_entries(diff_result: &git::DiffResult) {
 #[tokio::main]
 async fn main() -> Result<(), String> {
     let total_start = Instant::now();
-    
+
     // Configuration and Git Diff Phase
     let config_start = Instant::now();
     let config = config::Config::new();
-    
+
     // Extract values before moving config
     let changes = config.changes.clone();
     let file_filter = config.file_filter.clone();
     let output_dir = config.output_dir.clone();
-    
+
     let git = git::Git::new(changes, file_filter);
     let diff_result = git.get_diff()?;
     let config_duration = config_start.elapsed();
-    
-    println!("=== Code Review Changes ({:?}) - {:?} ===", 
-             diff_result.change_type, config_duration);
-    
+
+    println!(
+        "=== Code Review Changes ({:?}) - {:?} ===",
+        diff_result.change_type, config_duration
+    );
+
     if diff_result.entries.is_empty() {
         println!("No changes to review.");
         return Ok(());
@@ -70,64 +72,90 @@ async fn main() -> Result<(), String> {
     let segment_start = Instant::now();
     let file_changes = get_segmented_file_changes(&diff_result);
     let segment_duration = segment_start.elapsed();
-    
+
     // LLM Review Phase
     let review_start = Instant::now();
-    println!("\n=== Sending to LLM for Structured Review (Segmentation: {:?}) ===", segment_duration);
-    
-    let llm_client = OpenAIClient::default();
-    let commit_template = config.get_commit_template()
-        .unwrap_or_else(|e| {
-            eprintln!("Warning: Using default commit template due to error: {}", e);
-            "feat({scope}): {description}\n\n{files}".to_string()
-        });
-    
-    let reviewer = Reviewer::new(
-        Box::new(llm_client), 
-        output_dir.to_string_lossy().to_string(),
-        commit_template
+    println!(
+        "\n=== Sending to LLM for Structured Review (Segmentation: {:?}) ===",
+        segment_duration
     );
-    
+
+    let llm_client = OpenAIClient::default();
+    let commit_template = config.get_commit_template().unwrap_or_else(|e| {
+        eprintln!("Warning: Using default commit template due to error: {}", e);
+        "feat({scope}): {description}\n\n{files}".to_string()
+    });
+
+    let reviewer = Reviewer::new(
+        Box::new(llm_client),
+        output_dir.to_string_lossy().to_string(),
+        commit_template,
+    );
+
     match reviewer.review(&file_changes).await {
         Ok(review_results) => {
             let review_duration = review_start.elapsed();
-            println!("\n=== LLM Code Review (Structured) - {:?} ===", review_duration);
-            
+            println!(
+                "\n=== LLM Code Review (Structured) - {:?} ===",
+                review_duration
+            );
+
             // Display Results Phase
             let display_results_start = Instant::now();
-            
+
             // Print structured results
             for result in &review_results {
                 println!("\n📁 File: {}", result.file_path);
-                
+
                 if result.comments.is_empty() {
                     println!("✅ No issues found!");
                     continue;
                 }
 
                 // Group comments by type
-                let issues: Vec<_> = result.comments.iter().filter(|c| c.comment_type == "issue").collect();
-                let suggestions: Vec<_> = result.comments.iter().filter(|c| c.comment_type == "suggestion").collect();
-                let nits: Vec<_> = result.comments.iter().filter(|c| c.comment_type == "nit").collect();
+                let issues: Vec<_> = result
+                    .comments
+                    .iter()
+                    .filter(|c| c.comment_type == "issue")
+                    .collect();
+                let suggestions: Vec<_> = result
+                    .comments
+                    .iter()
+                    .filter(|c| c.comment_type == "suggestion")
+                    .collect();
+                let nits: Vec<_> = result
+                    .comments
+                    .iter()
+                    .filter(|c| c.comment_type == "nit")
+                    .collect();
 
                 if !issues.is_empty() {
                     println!("\n🚨 Issues:");
                     for comment in issues {
-                        println!("  {}:{}: {}", result.file_path, comment.line, comment.content);
+                        println!(
+                            "  {}:{}: {}",
+                            result.file_path, comment.line, comment.content
+                        );
                     }
                 }
 
                 if !suggestions.is_empty() {
                     println!("\n💡 Suggestions:");
                     for comment in suggestions {
-                        println!("  {}:{}: {}", result.file_path, comment.line, comment.content);
+                        println!(
+                            "  {}:{}: {}",
+                            result.file_path, comment.line, comment.content
+                        );
                     }
                 }
 
                 if !nits.is_empty() {
                     println!("\n🔧 Nits:");
                     for comment in nits {
-                        println!("  {}:{}: {}", result.file_path, comment.line, comment.content);
+                        println!(
+                            "  {}:{}: {}",
+                            result.file_path, comment.line, comment.content
+                        );
                     }
                 }
             }
@@ -138,7 +166,10 @@ async fn main() -> Result<(), String> {
             match reviewer.save_review_to_json(&review_results) {
                 Ok(filepath) => {
                     let save_duration = save_start.elapsed();
-                    println!("\n💾 Review results saved to: {} - {:?}", filepath, save_duration);
+                    println!(
+                        "\n💾 Review results saved to: {} - {:?}",
+                        filepath, save_duration
+                    );
                 }
                 Err(e) => {
                     eprintln!("❌ Failed to save JSON file: {}", e);
@@ -161,19 +192,25 @@ async fn main() -> Result<(), String> {
 
             // Formatted Review Phase
             let format_start = Instant::now();
-            println!("\n=== Formatted Review (Display: {:?}) ===", display_results_duration);
+            println!(
+                "\n=== Formatted Review (Display: {:?}) ===",
+                display_results_duration
+            );
             let formatted_review = Reviewer::format_review_results(&review_results);
             let format_duration = format_start.elapsed();
             println!("{}", formatted_review);
-            println!("\n=== Formatted Review Complete - {:?} ===", format_duration);
+            println!(
+                "\n=== Formatted Review Complete - {:?} ===",
+                format_duration
+            );
         }
         Err(e) => {
             eprintln!("Error getting LLM review: {}", e);
         }
     }
-    
+
     let total_duration = total_start.elapsed();
     println!("\n🎯 Total Review Time: {:?}", total_duration);
-    
+
     Ok(())
 }

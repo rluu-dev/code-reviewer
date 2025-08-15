@@ -1,8 +1,8 @@
+use crate::llm_tools::Tool;
 use async_trait::async_trait;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::env;
-use crate::llm_tools::Tool;
 
 /**
  * LLM (Trait)

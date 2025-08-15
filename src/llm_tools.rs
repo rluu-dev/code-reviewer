@@ -38,7 +38,8 @@ impl Tool {
             tool_type: "function".to_string(),
             function: Function {
                 name: "submit_code_review".to_string(),
-                description: "Submit a structured code review with comments for specific lines".to_string(),
+                description: "Submit a structured code review with comments for specific lines"
+                    .to_string(),
                 parameters: json!({
                     "type": "object",
                     "properties": {
@@ -74,4 +75,4 @@ impl Tool {
             },
         }
     }
-} 
+}

@@ -1,8 +1,8 @@
 use crate::llm::LLM;
-use crate::llm_tools::{Tool, ReviewResult};
+use crate::llm_tools::{ReviewResult, Tool};
 use crate::segmenter::FileChanges;
-use serde_json;
 use chrono::Utc;
+use serde_json;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -40,10 +40,9 @@ Task:
 Review the following code changes and provide your structured feedback:
 ";
 
-
 // Reviewer contains methods to interact with the LLM to review code changes.
 // It is in charge of performing the review, structuring the output, and returning
-// it to the caller. 
+// it to the caller.
 pub struct Reviewer {
     llm: Arc<dyn LLM + Send + Sync>,
     output_dir: String,
@@ -52,9 +51,13 @@ pub struct Reviewer {
 
 impl Reviewer {
     // new creates a new Reviewer struct.
-    pub fn new(llm: Box<dyn LLM + Send + Sync>, output_dir: String, commit_template: String) -> Self {
-        Self { 
-            llm: Arc::from(llm), 
+    pub fn new(
+        llm: Box<dyn LLM + Send + Sync>,
+        output_dir: String,
+        commit_template: String,
+    ) -> Self {
+        Self {
+            llm: Arc::from(llm),
             output_dir,
             commit_template,
         }
@@ -69,22 +72,18 @@ impl Reviewer {
         for file_change in changes {
             let llm = Arc::clone(&self.llm);
             let file_change = file_change.clone();
-            
-            join_set.spawn(async move {
-                Self::review_single_file(llm, file_change).await
-            });
+
+            join_set.spawn(async move { Self::review_single_file(llm, file_change).await });
         }
 
         // Collect results as they complete
         let mut all_results = Vec::new();
         while let Some(result) = join_set.join_next().await {
             match result {
-                Ok(review_result) => {
-                    match review_result {
-                        Ok(result) => all_results.push(result),
-                        Err(e) => return Err(format!("Review failed for file: {}", e)),
-                    }
-                }
+                Ok(review_result) => match review_result {
+                    Ok(result) => all_results.push(result),
+                    Err(e) => return Err(format!("Review failed for file: {}", e)),
+                },
                 Err(e) => return Err(format!("Task join error: {}", e)),
             }
         }
@@ -94,20 +93,20 @@ impl Reviewer {
 
     // review_single_file reviews a single file using the LLM
     async fn review_single_file(
-        llm: Arc<dyn LLM + Send + Sync>, 
-        file_change: FileChanges
+        llm: Arc<dyn LLM + Send + Sync>,
+        file_change: FileChanges,
     ) -> Result<ReviewResult, String> {
         let changes_text = Self::format_single_file_for_review(&file_change);
         let prompt = format!("{}\n{:?}", REVIEW_PROMPT, changes_text);
-        
+
         // Register and use the code review tool
         let tools = vec![Tool::code_review_tool()];
         let response = llm.complete_with_tools(&prompt, &tools).await?;
-        
+
         // Parse the structured JSON response
         let review_result: ReviewResult = serde_json::from_str(&response)
             .map_err(|e| format!("Failed to parse review result: {}", e))?;
-        
+
         Ok(review_result)
     }
 
@@ -149,7 +148,8 @@ impl Reviewer {
 
         // Pass in the full file for context to make the review even better.
         formatted.push_str("Full file for additional context:\n");
-        let contents = fs::read_to_string(&file_change.file_path).map_err(|e| format!("Failed to read file: {}", e))?;
+        let contents = fs::read_to_string(&file_change.file_path)
+            .map_err(|e| format!("Failed to read file: {}", e))?;
         formatted.push_str(&contents);
         // TODO: consider adding related files to waht was changed.
 
@@ -187,10 +187,10 @@ impl Reviewer {
     // format_review_results converts structured review results back to formatted string
     pub fn format_review_results(results: &[ReviewResult]) -> String {
         let mut formatted = String::new();
-        
+
         for result in results {
             formatted.push_str(&format!("\n=== Review for {} ===\n", result.file_path));
-            
+
             if result.comments.is_empty() {
                 formatted.push_str("No issues found.\n");
                 continue;
@@ -213,21 +213,30 @@ impl Reviewer {
             if !issues.is_empty() {
                 formatted.push_str("\n🚨 Issues:\n");
                 for comment in issues {
-                    formatted.push_str(&format!("  {}:{}: {}\n", result.file_path, comment.line, comment.content));
+                    formatted.push_str(&format!(
+                        "  {}:{}: {}\n",
+                        result.file_path, comment.line, comment.content
+                    ));
                 }
             }
 
             if !suggestions.is_empty() {
                 formatted.push_str("\n💡 Suggestions:\n");
                 for comment in suggestions {
-                    formatted.push_str(&format!("  {}:{}: {}\n", result.file_path, comment.line, comment.content));
+                    formatted.push_str(&format!(
+                        "  {}:{}: {}\n",
+                        result.file_path, comment.line, comment.content
+                    ));
                 }
             }
 
             if !nits.is_empty() {
                 formatted.push_str("\n🔧 Nits:\n");
                 for comment in nits {
-                    formatted.push_str(&format!("  {}:{}: {}\n", result.file_path, comment.line, comment.content));
+                    formatted.push_str(&format!(
+                        "  {}:{}: {}\n",
+                        result.file_path, comment.line, comment.content
+                    ));
                 }
             }
         }
@@ -238,13 +247,12 @@ impl Reviewer {
     // suggest_commit_message generates a commit message based on the template and file changes
     pub async fn suggest_commit_message(&self, changes: &[FileChanges]) -> Result<String, String> {
         let changes_summary = Self::format_changes_for_commit(changes);
-        
+
         let prompt = format!(
             "Based on the following code changes, suggest a commit message using this template format:\n\n{}\n\nCode changes:\n{}",
-            self.commit_template,
-            changes_summary
+            self.commit_template, changes_summary
         );
-        
+
         let response = self.llm.complete(&prompt).await?;
         Ok(response)
     }
@@ -252,32 +260,53 @@ impl Reviewer {
     // format_changes_for_commit creates a summary of changes suitable for commit message generation
     fn format_changes_for_commit(changes: &[FileChanges]) -> String {
         let mut summary = String::new();
-        
+
         for file_change in changes {
             summary.push_str(&format!("File: {}\n", file_change.file_path));
-            
+
             if !file_change.changes.modified_changes.is_empty() {
-                summary.push_str(&format!("  Modified: {} lines\n", file_change.changes.modified_changes.len()));
+                summary.push_str(&format!(
+                    "  Modified: {} lines\n",
+                    file_change.changes.modified_changes.len()
+                ));
                 for (old, new) in &file_change.changes.modified_changes {
-                    summary.push_str(&format!("    Line {}: - {}\n", old.line_number, old.content));
-                    summary.push_str(&format!("    Line {}: + {}\n", new.line_number, new.content));
+                    summary.push_str(&format!(
+                        "    Line {}: - {}\n",
+                        old.line_number, old.content
+                    ));
+                    summary.push_str(&format!(
+                        "    Line {}: + {}\n",
+                        new.line_number, new.content
+                    ));
                 }
             }
             if !file_change.changes.added_changes.is_empty() {
-                summary.push_str(&format!("  Added: {} lines\n", file_change.changes.added_changes.len()));
+                summary.push_str(&format!(
+                    "  Added: {} lines\n",
+                    file_change.changes.added_changes.len()
+                ));
                 for change in &file_change.changes.added_changes {
-                    summary.push_str(&format!("    Line {}: + {}\n", change.line_number, change.content));
+                    summary.push_str(&format!(
+                        "    Line {}: + {}\n",
+                        change.line_number, change.content
+                    ));
                 }
             }
             if !file_change.changes.removed_changes.is_empty() {
-                summary.push_str(&format!("  Removed: {} lines\n", file_change.changes.removed_changes.len()));
+                summary.push_str(&format!(
+                    "  Removed: {} lines\n",
+                    file_change.changes.removed_changes.len()
+                ));
                 for change in &file_change.changes.removed_changes {
-                    summary.push_str(&format!("    Line {}: - {}\n", change.line_number, change.content));
+                    summary.push_str(&format!(
+                        "    Line {}: - {}\n",
+                        change.line_number, change.content
+                    ));
                 }
             }
             summary.push('\n');
         }
-        
+
         summary
     }
 }

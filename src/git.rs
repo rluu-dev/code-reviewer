@@ -160,7 +160,7 @@ impl Git {
                     if lines[i].starts_with(LINE_NUMBER_MARKER) {
                         // Parse @@ -old_start,old_count +new_start,new_count @@
                         let hunk_header = lines[i];
-                        let (old_line_start, old_line_count, new_line_start, new_line_count) =
+                        let (old_line_start, _, new_line_start, _) =
                             self.parse_hunk_header(hunk_header)?;
 
                         // Collect the diff content for this hunk with line numbers

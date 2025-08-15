@@ -1,7 +1,7 @@
 use crate::git::Changes;
 use clap::Parser;
-use std::path::PathBuf;
 use std::fs;
+use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
@@ -12,7 +12,7 @@ pub struct Config {
     pub changes: Changes,
     /// The file filter to use for changed files review. Accepts glob patterns like "*.rs" or "src/**/*.rs"
     /// to filter which changed files are included in the review.
-    #[arg(short='f', long="file-filter", default_value = "*")]
+    #[arg(short = 'f', long = "file-filter", default_value = "*")]
     pub file_filter: String,
     /// Path to the file or directory (absolute or relative) to review. Defaults to current directory.
     /// Can be used to limit review to a specific file or subdirectory.
@@ -41,13 +41,16 @@ impl Config {
                     fs::read_to_string(file_path)
                         .map_err(|e| format!("Failed to read commit template file: {}", e))
                 } else {
-                    Err(format!("Commit template file does not exist: {}", file_path.display()))
+                    Err(format!(
+                        "Commit template file does not exist: {}",
+                        file_path.display()
+                    ))
                 }
             }
             None => {
                 println!("Using default commit template: {}", DEFAULT_COMMIT_TEMPLATE);
                 Ok(DEFAULT_COMMIT_TEMPLATE.to_string())
-            },
+            }
         }
     }
 }
