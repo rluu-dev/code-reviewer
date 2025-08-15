@@ -1,0 +1,7 @@
+<package or files>: <short description>
+<High level description>
+
+<Key features introduced>
+
+<Resolves>: <Ticket>
+<Release Note (if applicable)>

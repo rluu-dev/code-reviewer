@@ -1,6 +1,7 @@
 use crate::git::Changes;
 use clap::Parser;
 use std::path::PathBuf;
+use std::fs;
 
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
@@ -21,10 +22,35 @@ pub struct Config {
     /// with timestamps in this directory.
     #[arg(short = 'o', long = "output", default_value = "./outputs")]
     pub output_dir: PathBuf,
+    /// Path to a file containing the commit message template. Uses placeholders: {type}, {scope}, {description}, {files}
+    /// If not provided or empty, uses the default template.
+    #[arg(short = 't', long = "commit-template-file")]
+    pub commit_template_file: Option<PathBuf>,
 }
 
 impl Config {
     pub fn new() -> Self {
         Config::parse()
     }
+
+    /// get_commit_template reads the commit template from file or returns the default
+    pub fn get_commit_template(&self) -> Result<String, String> {
+        match &self.commit_template_file {
+            Some(file_path) => {
+                if file_path.exists() {
+                    fs::read_to_string(file_path)
+                        .map_err(|e| format!("Failed to read commit template file: {}", e))
+                } else {
+                    Err(format!("Commit template file does not exist: {}", file_path.display()))
+                }
+            }
+            None => {
+                println!("Using default commit template: {}", DEFAULT_COMMIT_TEMPLATE);
+                Ok(DEFAULT_COMMIT_TEMPLATE.to_string())
+            },
+        }
+    }
 }
+
+// Default commit message template
+const DEFAULT_COMMIT_TEMPLATE: &str = "feat({scope}): {description}\n\n{files}";

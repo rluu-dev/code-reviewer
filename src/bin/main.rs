@@ -42,7 +42,13 @@ async fn main() -> Result<(), String> {
     // Configuration and Git Diff Phase
     let config_start = Instant::now();
     let config = config::Config::new();
-    let git = git::Git::new(config.changes, config.file_filter);
+    
+    // Extract values before moving config
+    let changes = config.changes.clone();
+    let file_filter = config.file_filter.clone();
+    let output_dir = config.output_dir.clone();
+    
+    let git = git::Git::new(changes, file_filter);
     let diff_result = git.get_diff()?;
     let config_duration = config_start.elapsed();
     
@@ -70,7 +76,17 @@ async fn main() -> Result<(), String> {
     println!("\n=== Sending to LLM for Structured Review (Segmentation: {:?}) ===", segment_duration);
     
     let llm_client = OpenAIClient::default();
-    let reviewer = Reviewer::new(Box::new(llm_client), "./outputs".to_string());
+    let commit_template = config.get_commit_template()
+        .unwrap_or_else(|e| {
+            eprintln!("Warning: Using default commit template due to error: {}", e);
+            "feat({scope}): {description}\n\n{files}".to_string()
+        });
+    
+    let reviewer = Reviewer::new(
+        Box::new(llm_client), 
+        output_dir.to_string_lossy().to_string(),
+        commit_template
+    );
     
     match reviewer.review(&file_changes).await {
         Ok(review_results) => {
@@ -126,6 +142,20 @@ async fn main() -> Result<(), String> {
                 }
                 Err(e) => {
                     eprintln!("❌ Failed to save JSON file: {}", e);
+                }
+            }
+
+            // Commit Message Suggestion Phase
+            let commit_start = Instant::now();
+            println!("\n=== Generating Commit Message Suggestion ===");
+            match reviewer.suggest_commit_message(&file_changes).await {
+                Ok(commit_message) => {
+                    let commit_duration = commit_start.elapsed();
+                    println!("\n📝 Suggested Commit Message ({:?}):", commit_duration);
+                    println!("{}", commit_message);
+                }
+                Err(e) => {
+                    eprintln!("❌ Failed to generate commit message: {}", e);
                 }
             }
 

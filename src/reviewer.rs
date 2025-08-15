@@ -47,14 +47,16 @@ Review the following code changes and provide your structured feedback:
 pub struct Reviewer {
     llm: Arc<dyn LLM + Send + Sync>,
     output_dir: String,
+    commit_template: String,
 }
 
 impl Reviewer {
     // new creates a new Reviewer struct.
-    pub fn new(llm: Box<dyn LLM + Send + Sync>, output_dir: String) -> Self {
+    pub fn new(llm: Box<dyn LLM + Send + Sync>, output_dir: String, commit_template: String) -> Self {
         Self { 
             llm: Arc::from(llm), 
-            output_dir 
+            output_dir,
+            commit_template,
         }
     }
 
@@ -231,5 +233,51 @@ impl Reviewer {
         }
 
         formatted
+    }
+
+    // suggest_commit_message generates a commit message based on the template and file changes
+    pub async fn suggest_commit_message(&self, changes: &[FileChanges]) -> Result<String, String> {
+        let changes_summary = Self::format_changes_for_commit(changes);
+        
+        let prompt = format!(
+            "Based on the following code changes, suggest a commit message using this template format:\n\n{}\n\nCode changes:\n{}",
+            self.commit_template,
+            changes_summary
+        );
+        
+        let response = self.llm.complete(&prompt).await?;
+        Ok(response)
+    }
+
+    // format_changes_for_commit creates a summary of changes suitable for commit message generation
+    fn format_changes_for_commit(changes: &[FileChanges]) -> String {
+        let mut summary = String::new();
+        
+        for file_change in changes {
+            summary.push_str(&format!("File: {}\n", file_change.file_path));
+            
+            if !file_change.changes.modified_changes.is_empty() {
+                summary.push_str(&format!("  Modified: {} lines\n", file_change.changes.modified_changes.len()));
+                for (old, new) in &file_change.changes.modified_changes {
+                    summary.push_str(&format!("    Line {}: - {}\n", old.line_number, old.content));
+                    summary.push_str(&format!("    Line {}: + {}\n", new.line_number, new.content));
+                }
+            }
+            if !file_change.changes.added_changes.is_empty() {
+                summary.push_str(&format!("  Added: {} lines\n", file_change.changes.added_changes.len()));
+                for change in &file_change.changes.added_changes {
+                    summary.push_str(&format!("    Line {}: + {}\n", change.line_number, change.content));
+                }
+            }
+            if !file_change.changes.removed_changes.is_empty() {
+                summary.push_str(&format!("  Removed: {} lines\n", file_change.changes.removed_changes.len()));
+                for change in &file_change.changes.removed_changes {
+                    summary.push_str(&format!("    Line {}: - {}\n", change.line_number, change.content));
+                }
+            }
+            summary.push('\n');
+        }
+        
+        summary
     }
 }
