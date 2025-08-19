@@ -15,18 +15,18 @@ pub trait SymbolCollector: Sized {
 /// Simple visitor to collect symbols from Rust code
 struct RustSymbolCollector {
     parser: Parser,
-    functions: Vec<String>,
     structs: Vec<String>,
     enums: Vec<String>,
+    functions_with_params: Vec<(String, Vec<(String, String)>)>, // (function_name, [(param_name, param_type)])
 }
 
 // Custom implementation hiding the parser
 impl std::fmt::Debug for RustSymbolCollector {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RustSymbolCollector")
-            .field("functions", &self.functions)
             .field("structs", &self.structs)
             .field("enums", &self.enums)
+            .field("functions_with_params", &self.functions_with_params)
             .finish()
     }
 }
@@ -39,15 +39,19 @@ impl SymbolCollector for RustSymbolCollector {
             .map_err(|e| format!("Failed to set language: {}", e))?;
         Ok(Self {
             parser,
-            functions: Vec::new(),
             structs: Vec::new(),
             enums: Vec::new(),
+            functions_with_params: Vec::new(),
         })
     }
 
     fn get_all_symbols(&self) -> Vec<String> {
         let mut all = Vec::new();
-        all.extend(self.functions.iter().cloned());
+        all.extend(
+            self.functions_with_params
+                .iter()
+                .map(|(name, _)| name.clone()),
+        );
         all.extend(self.structs.iter().cloned());
         all.extend(self.enums.iter().cloned());
         all
@@ -73,7 +77,9 @@ impl RustSymbolCollector {
             "function_item" => {
                 // Find the identifier (function name) in the function
                 if let Some(ident) = self.find_identifier_in_node(node, source, tree) {
-                    self.functions.push(ident);
+                    // Collect function parameters
+                    let params = self.collect_function_parameters(node, source, tree);
+                    self.functions_with_params.push((ident, params));
                 }
             }
             "struct_item" => {
@@ -121,6 +127,60 @@ impl RustSymbolCollector {
 
         None
     }
+
+    // collect_function_parameters is a helper to collect function parameters and their types.
+    fn collect_function_parameters(
+        &self,
+        node: Node,
+        source: &str,
+        tree: &tree_sitter::Tree,
+    ) -> Vec<(String, String)> {
+        let mut params = Vec::new();
+
+        // Look for parameters node
+        for child in node.children(&mut tree.walk()) {
+            if child.kind() == "parameters" {
+                // Look for parameter nodes within parameters
+                for param in child.children(&mut tree.walk()) {
+                    if param.kind() == "parameter" {
+                        let mut param_name = None;
+                        let mut param_type = None;
+
+                        // Extract parameter name and type
+                        for param_child in param.children(&mut tree.walk()) {
+                            match param_child.kind() {
+                                "identifier" => {
+                                    param_name = Some(
+                                        param_child
+                                            .utf8_text(source.as_bytes())
+                                            .unwrap()
+                                            .to_string(),
+                                    );
+                                }
+                                "type_identifier" | "primitive_type" | "reference_type" => {
+                                    param_type = Some(
+                                        param_child
+                                            .utf8_text(source.as_bytes())
+                                            .unwrap()
+                                            .to_string(),
+                                    );
+                                }
+                                _ => {}
+                            }
+                        }
+
+                        // If we found both name and type, add to params
+                        if let (Some(name), Some(typ)) = (param_name, param_type) {
+                            params.push((name, typ));
+                        }
+                    }
+                }
+                break;
+            }
+        }
+
+        params
+    }
 }
 
 /// Simple function to demonstrate the parser
@@ -155,7 +215,7 @@ pub fn demo_parser() -> Result<(), String> {
     let symbols = collector;
 
     println!("Found symbols:");
-    println!("Functions: {:?}", symbols.functions);
+    println!("Functions with params: {:?}", symbols.functions_with_params);
     println!("Structs: {:?}", symbols.structs);
     println!("Enums: {:?}", symbols.enums);
     println!("All symbols: {:?}", symbols.get_all_symbols());
@@ -182,6 +242,8 @@ mod tests {
             }
 
             pub fn distance(p1: &Point, p2: &Point) -> f64 {
+                let p3: &Point = &Point { x: 1.0, y: 2.0 };
+                println!("p3: {:?}", p3);
                 ((p2.x - p1.x).powi(2) + (p2.y - p1.y).powi(2)).sqrt()
             }
         "#;
@@ -193,7 +255,8 @@ mod tests {
 
         println!("Symbols: {:?}", collector);
         assert_eq!(collector.structs, vec!["Point"]);
-        assert_eq!(collector.functions, vec!["distance"]);
+        assert_eq!(collector.functions_with_params.len(), 1);
+        assert_eq!(collector.functions_with_params[0].0, "distance");
         assert_eq!(collector.enums, vec!["Status"]);
     }
 
@@ -202,7 +265,7 @@ mod tests {
         let mut collector = RustSymbolCollector::new().unwrap();
         collector.parse("").unwrap();
 
-        assert_eq!(collector.functions.len(), 0);
+        assert_eq!(collector.functions_with_params.len(), 0);
         assert_eq!(collector.structs.len(), 0);
         assert_eq!(collector.enums.len(), 0);
     }
