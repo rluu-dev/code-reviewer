@@ -12,8 +12,34 @@ pub trait SymbolCollector: Sized {
     fn get_all_symbols(&self) -> Vec<String>;
 }
 
+// SymbolCollectorType is a type that represents the type of symbol collector
+// we want to use.
+#[derive(Debug)]
+pub enum SymbolCollectorType {
+    Rust,
+    Python,
+    Typescript,
+    Golang,
+}
+
+impl SymbolCollectorType {
+    pub fn from_extension(extension: &str) -> Result<SymbolCollectorType, String> {
+        match extension {
+            "rs" => Ok(SymbolCollectorType::Rust),
+            _ => Err(format!("Unsupported extension: {}", extension)),
+        }
+    }
+
+    pub fn new_collector(self) -> Result<RustSymbolCollector, String> {
+        match self {
+            SymbolCollectorType::Rust => RustSymbolCollector::new(),
+            _ => Err(format!("Unsupported collector type: {:?}", self)),
+        }
+    }
+}
+
 /// Simple visitor to collect symbols from Rust code
-struct RustSymbolCollector {
+pub struct RustSymbolCollector {
     parser: Parser,
     structs: Vec<String>,
     enums: Vec<String>,
@@ -312,7 +338,8 @@ pub fn demo_parser() -> Result<(), String> {
         }
     "#;
 
-    let mut collector = RustSymbolCollector::new()?;
+    let collector_type = SymbolCollectorType::from_extension("rs")?;
+    let mut collector = collector_type.new_collector()?;
     collector.parse(sample_code)?;
     let symbols = collector;
 
@@ -355,7 +382,8 @@ mod tests {
 
         println!("Sample code: {}", sample_code);
 
-        let mut collector = RustSymbolCollector::new().unwrap();
+        let collector_type = SymbolCollectorType::from_extension("rs").unwrap();
+        let mut collector = collector_type.new_collector().unwrap();
         collector.parse(sample_code).unwrap();
 
         println!("Symbols: {:?}", collector);
@@ -379,7 +407,8 @@ mod tests {
 
     #[test]
     fn test_empty_code() {
-        let mut collector = RustSymbolCollector::new().unwrap();
+        let collector_type = SymbolCollectorType::from_extension("rs").unwrap();
+        let mut collector = collector_type.new_collector().unwrap();
         collector.parse("").unwrap();
 
         assert_eq!(collector.functions_with_params.len(), 0);

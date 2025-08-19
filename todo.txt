@@ -1,7 +1,7 @@
 # Pulling in references
 - Build out mapper of references/types/function definitions to relevant files of context
     - Start from coarse context: whole file
-    - Later on, pull specific start and end indexes - maybe using the parser too
+    - Later on, pull specific start and end indexes - maybe using the parser too 
 - Build out way to pull in references from other files using grep or similar approaches
 
 - Build out additional parsers for other languages: Python, Typescript, Go in that order
