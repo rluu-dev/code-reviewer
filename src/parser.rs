@@ -19,6 +19,8 @@ struct RustSymbolCollector {
     enums: Vec<String>,
     functions_with_params: Vec<(String, Vec<(String, String)>)>, // (function_name, [(param_name, param_type)])
     explicit_types: Vec<String>, // Types used in explicit type annotations like `let x: Type = ...`
+    called_function_names: Vec<String>, // Names of functions that are called in the code
+    macro_calls: Vec<String>,    // Names of macros that are called like println!, format!, etc.
 }
 
 // Custom implementation hiding the parser
@@ -29,6 +31,8 @@ impl std::fmt::Debug for RustSymbolCollector {
             .field("enums", &self.enums)
             .field("functions_with_params", &self.functions_with_params)
             .field("explicit_types", &self.explicit_types)
+            .field("called_function_names", &self.called_function_names)
+            .field("macro_calls", &self.macro_calls)
             .finish()
     }
 }
@@ -45,6 +49,8 @@ impl SymbolCollector for RustSymbolCollector {
             enums: Vec::new(),
             functions_with_params: Vec::new(),
             explicit_types: Vec::new(),
+            called_function_names: Vec::new(),
+            macro_calls: Vec::new(),
         })
     }
 
@@ -105,6 +111,18 @@ impl RustSymbolCollector {
                 // Capture explicit type annotations like `let x: Type = ...`
                 if let Some(typ) = self.find_explicit_type_in_let(node, source, tree) {
                     self.explicit_types.push(typ);
+                }
+            }
+            "call_expression" => {
+                // Capture function calls like `sqrt()`, `powi(2)`, etc.
+                if let Some(func_name) = self.find_called_function_name(node, source, tree) {
+                    self.called_function_names.push(func_name);
+                }
+            }
+            "macro_invocation" => {
+                // Capture macro calls like `println!`, `format!`, etc.
+                if let Some(macro_name) = self.find_macro_name(node, source, tree) {
+                    self.macro_calls.push(macro_name);
                 }
             }
             _ => {}
@@ -220,6 +238,51 @@ impl RustSymbolCollector {
         }
         None
     }
+
+    // find_called_function_name is a helper to find the name of a called function.
+    fn find_called_function_name(
+        &self,
+        node: Node,
+        source: &str,
+        tree: &tree_sitter::Tree,
+    ) -> Option<String> {
+        // Look for the function identifier in the call expression
+        for child in node.children(&mut tree.walk()) {
+            if child.kind() == "identifier" {
+                return Some(child.utf8_text(source.as_bytes()).unwrap().to_string());
+            }
+            // For method calls like `x.sqrt()`, look for the method name
+            if child.kind() == "field_expression" {
+                for field_child in child.children(&mut tree.walk()) {
+                    if field_child.kind() == "field_identifier" {
+                        return Some(
+                            field_child
+                                .utf8_text(source.as_bytes())
+                                .unwrap()
+                                .to_string(),
+                        );
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    // find_macro_name is a helper to find the name of a macro being called.
+    fn find_macro_name(
+        &self,
+        node: Node,
+        source: &str,
+        tree: &tree_sitter::Tree,
+    ) -> Option<String> {
+        // Look for the macro identifier in the macro invocation
+        for child in node.children(&mut tree.walk()) {
+            if child.kind() == "identifier" {
+                return Some(child.utf8_text(source.as_bytes()).unwrap().to_string());
+            }
+        }
+        None
+    }
 }
 
 /// Simple function to demonstrate the parser
@@ -258,6 +321,8 @@ pub fn demo_parser() -> Result<(), String> {
     println!("Structs: {:?}", symbols.structs);
     println!("Enums: {:?}", symbols.enums);
     println!("Explicit types: {:?}", symbols.explicit_types);
+    println!("Called function names: {:?}", symbols.called_function_names);
+    println!("Macro calls: {:?}", symbols.macro_calls);
     println!("All symbols: {:?}", symbols.get_all_symbols());
 
     Ok(())
@@ -299,6 +364,17 @@ mod tests {
         assert_eq!(collector.functions_with_params[0].0, "distance");
         assert_eq!(collector.enums, vec!["Status"]);
         assert!(collector.explicit_types.contains(&"&Point".to_string()));
+        assert!(
+            collector
+                .called_function_names
+                .contains(&"sqrt".to_string())
+        );
+        assert!(
+            collector
+                .called_function_names
+                .contains(&"powi".to_string())
+        );
+        assert!(collector.macro_calls.contains(&"println".to_string()));
     }
 
     #[test]
