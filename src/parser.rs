@@ -22,10 +22,19 @@ pub enum SymbolCollectorType {
     Golang,
 }
 
+// Extension constants.
+const RUST_EXTENSION: &str = "rs";
+const PYTHON_EXTENSION: &str = "py";
+const TYPESCRIPT_EXTENSION: &str = "ts";
+const GOLANG_EXTENSION: &str = "go";
+
 impl SymbolCollectorType {
     pub fn from_extension(extension: &str) -> Result<SymbolCollectorType, String> {
         match extension {
-            "rs" => Ok(SymbolCollectorType::Rust),
+            RUST_EXTENSION => Ok(SymbolCollectorType::Rust),
+            PYTHON_EXTENSION => Ok(SymbolCollectorType::Python),
+            TYPESCRIPT_EXTENSION => Ok(SymbolCollectorType::Typescript),
+            GOLANG_EXTENSION => Ok(SymbolCollectorType::Golang),
             _ => Err(format!("Unsupported extension: {}", extension)),
         }
     }
