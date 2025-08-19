@@ -1,0 +1,209 @@
+use tree_sitter::{Node, Parser};
+use tree_sitter_rust;
+
+// SymbolCollector trait since we need to support multiple languages,
+// that should all have the same behavior.
+// We want to keep this interface slim and let each SymbolCollector implement
+// the helpers each need. So we only handle the case of constructing a new
+// symbol collector, parsing the input, and then returning all symbols.
+pub trait SymbolCollector: Sized {
+    fn new() -> Result<Self, String>;
+    fn parse(&mut self, code: &str) -> Result<(), String>;
+    fn get_all_symbols(&self) -> Vec<String>;
+}
+
+/// Simple visitor to collect symbols from Rust code
+struct RustSymbolCollector {
+    parser: Parser,
+    functions: Vec<String>,
+    structs: Vec<String>,
+    enums: Vec<String>,
+}
+
+// Custom implementation hiding the parser
+impl std::fmt::Debug for RustSymbolCollector {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RustSymbolCollector")
+            .field("functions", &self.functions)
+            .field("structs", &self.structs)
+            .field("enums", &self.enums)
+            .finish()
+    }
+}
+
+impl SymbolCollector for RustSymbolCollector {
+    fn new() -> Result<Self, String> {
+        let mut parser = Parser::new();
+        parser
+            .set_language(&tree_sitter_rust::LANGUAGE.into())
+            .map_err(|e| format!("Failed to set language: {}", e))?;
+        Ok(Self {
+            parser,
+            functions: Vec::new(),
+            structs: Vec::new(),
+            enums: Vec::new(),
+        })
+    }
+
+    fn get_all_symbols(&self) -> Vec<String> {
+        let mut all = Vec::new();
+        all.extend(self.functions.iter().cloned());
+        all.extend(self.structs.iter().cloned());
+        all.extend(self.enums.iter().cloned());
+        all
+    }
+
+    fn parse(&mut self, code: &str) -> Result<(), String> {
+        let tree = self
+            .parser
+            .parse(code, None)
+            .ok_or("Failed to parse code")?;
+        let root_node = tree.root_node();
+
+        self.collect_symbols(root_node, code, &tree);
+        Ok(())
+    }
+}
+
+impl RustSymbolCollector {
+    // collect_symbols is a helper to get all the symbols relevant to Rust.
+    fn collect_symbols(&mut self, node: Node, source: &str, tree: &tree_sitter::Tree) {
+        println!("Node kind: {}", node.kind());
+        match node.kind() {
+            "function_item" => {
+                // Find the identifier (function name) in the function
+                if let Some(ident) = self.find_identifier_in_node(node, source, tree) {
+                    self.functions.push(ident);
+                }
+            }
+            "struct_item" => {
+                // Find the identifier (struct name) in the struct
+                if let Some(ident) = self.find_identifier_in_node(node, source, tree) {
+                    self.structs.push(ident);
+                }
+            }
+            "enum_item" => {
+                println!("Found enum_item node!");
+                // Find the identifier (enum name) in the enum
+                if let Some(ident) = self.find_identifier_in_node(node, source, tree) {
+                    println!("Found enum identifier: {}", ident);
+                    self.enums.push(ident);
+                } else {
+                    println!("No enum identifier found in enum_item node");
+                }
+            }
+            _ => {}
+        }
+
+        // Recursively visit all children
+        for child in node.children(&mut tree.walk()) {
+            self.collect_symbols(child, source, tree);
+        }
+    }
+
+    // find_identifier_in_node is a helper to find the identifier in a node.
+    fn find_identifier_in_node(
+        &self,
+        node: Node,
+        source: &str,
+        tree: &tree_sitter::Tree,
+    ) -> Option<String> {
+        // Search recursively for the first identifier in this node
+        if node.kind() == "identifier" || node.kind() == "type_identifier" {
+            return Some(node.utf8_text(source.as_bytes()).unwrap().to_string());
+        }
+
+        for child in node.children(&mut tree.walk()) {
+            if let Some(ident) = self.find_identifier_in_node(child, source, tree) {
+                return Some(ident);
+            }
+        }
+
+        None
+    }
+}
+
+/// Simple function to demonstrate the parser
+pub fn demo_parser() -> Result<(), String> {
+    let sample_code = r#"
+        pub enum Status {
+            Active,
+            Inactive,
+        }
+
+        pub struct User {
+            name: String,
+            age: u32,
+        }
+
+        pub enum Status {
+            Active,
+            Inactive,
+        }
+
+        pub fn create_user(name: String, age: u32) -> User {
+            User { name, age }
+        }
+
+        pub fn get_user_age(user: &User) -> u32 {
+            user.age
+        }
+    "#;
+
+    let mut collector = RustSymbolCollector::new()?;
+    collector.parse(sample_code)?;
+    let symbols = collector;
+
+    println!("Found symbols:");
+    println!("Functions: {:?}", symbols.functions);
+    println!("Structs: {:?}", symbols.structs);
+    println!("Enums: {:?}", symbols.enums);
+    println!("All symbols: {:?}", symbols.get_all_symbols());
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_rust_code() {
+        let sample_code = r#"
+
+            pub enum Status {
+                Active,
+                Inactive,
+            }
+
+            pub struct Point {
+                x: f64,
+                y: f64,
+            }
+
+            pub fn distance(p1: &Point, p2: &Point) -> f64 {
+                ((p2.x - p1.x).powi(2) + (p2.y - p1.y).powi(2)).sqrt()
+            }
+        "#;
+
+        println!("Sample code: {}", sample_code);
+
+        let mut collector = RustSymbolCollector::new().unwrap();
+        collector.parse(sample_code).unwrap();
+
+        println!("Symbols: {:?}", collector);
+        assert_eq!(collector.structs, vec!["Point"]);
+        assert_eq!(collector.functions, vec!["distance"]);
+        assert_eq!(collector.enums, vec!["Status"]);
+    }
+
+    #[test]
+    fn test_empty_code() {
+        let mut collector = RustSymbolCollector::new().unwrap();
+        collector.parse("").unwrap();
+
+        assert_eq!(collector.functions.len(), 0);
+        assert_eq!(collector.structs.len(), 0);
+        assert_eq!(collector.enums.len(), 0);
+    }
+}

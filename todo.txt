@@ -3,7 +3,6 @@
 - Use a rust parser so we can parse out files and get the tree of dependencies and which files
 
 # UX and usability
-- Support other repo review
 
 # Modes
 - Edit mode to add changes
