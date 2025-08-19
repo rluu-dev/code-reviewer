@@ -18,6 +18,7 @@ struct RustSymbolCollector {
     structs: Vec<String>,
     enums: Vec<String>,
     functions_with_params: Vec<(String, Vec<(String, String)>)>, // (function_name, [(param_name, param_type)])
+    explicit_types: Vec<String>, // Types used in explicit type annotations like `let x: Type = ...`
 }
 
 // Custom implementation hiding the parser
@@ -27,6 +28,7 @@ impl std::fmt::Debug for RustSymbolCollector {
             .field("structs", &self.structs)
             .field("enums", &self.enums)
             .field("functions_with_params", &self.functions_with_params)
+            .field("explicit_types", &self.explicit_types)
             .finish()
     }
 }
@@ -42,6 +44,7 @@ impl SymbolCollector for RustSymbolCollector {
             structs: Vec::new(),
             enums: Vec::new(),
             functions_with_params: Vec::new(),
+            explicit_types: Vec::new(),
         })
     }
 
@@ -96,6 +99,12 @@ impl RustSymbolCollector {
                     self.enums.push(ident);
                 } else {
                     println!("No enum identifier found in enum_item node");
+                }
+            }
+            "let_declaration" => {
+                // Capture explicit type annotations like `let x: Type = ...`
+                if let Some(typ) = self.find_explicit_type_in_let(node, source, tree) {
+                    self.explicit_types.push(typ);
                 }
             }
             _ => {}
@@ -181,6 +190,36 @@ impl RustSymbolCollector {
 
         params
     }
+
+    // find_explicit_type_in_let is a helper to find explicit type annotations in let declarations.
+    fn find_explicit_type_in_let(
+        &self,
+        node: Node,
+        source: &str,
+        tree: &tree_sitter::Tree,
+    ) -> Option<String> {
+        // Look for type annotation in let declaration
+        for child in node.children(&mut tree.walk()) {
+            if child.kind() == "type_identifier"
+                || child.kind() == "primitive_type"
+                || child.kind() == "reference_type"
+            {
+                return Some(child.utf8_text(source.as_bytes()).unwrap().to_string());
+            }
+            // For reference types like &Point, we need to look deeper
+            if child.kind() == "reference_type" {
+                for ref_child in child.children(&mut tree.walk()) {
+                    if ref_child.kind() == "type_identifier" {
+                        return Some(format!(
+                            "&{}",
+                            ref_child.utf8_text(source.as_bytes()).unwrap()
+                        ));
+                    }
+                }
+            }
+        }
+        None
+    }
 }
 
 /// Simple function to demonstrate the parser
@@ -218,6 +257,7 @@ pub fn demo_parser() -> Result<(), String> {
     println!("Functions with params: {:?}", symbols.functions_with_params);
     println!("Structs: {:?}", symbols.structs);
     println!("Enums: {:?}", symbols.enums);
+    println!("Explicit types: {:?}", symbols.explicit_types);
     println!("All symbols: {:?}", symbols.get_all_symbols());
 
     Ok(())
@@ -258,6 +298,7 @@ mod tests {
         assert_eq!(collector.functions_with_params.len(), 1);
         assert_eq!(collector.functions_with_params[0].0, "distance");
         assert_eq!(collector.enums, vec!["Status"]);
+        assert!(collector.explicit_types.contains(&"&Point".to_string()));
     }
 
     #[test]
