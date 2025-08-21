@@ -1,6 +1,13 @@
 use tree_sitter::{Node, Parser};
 use tree_sitter_rust;
 
+// SymbolType
+pub enum SymbolType {
+    All,
+    Defined,
+    Called,
+}
+
 // SymbolCollector trait since we need to support multiple languages,
 // that should all have the same behavior.
 // We want to keep this interface slim and let each SymbolCollector implement
@@ -9,12 +16,12 @@ use tree_sitter_rust;
 pub trait SymbolCollector: Sized {
     fn new() -> Result<Self, String>;
     fn parse(&mut self, code: &str) -> Result<(), String>;
-    fn get_all_symbols(&self) -> Vec<String>;
+    fn get_all_symbols(&self, symbol_type: SymbolType) -> Vec<String>;
 }
 
 // SymbolCollectorType is a type that represents the type of symbol collector
 // we want to use.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy, Hash, Eq, PartialEq)]
 pub enum SymbolCollectorType {
     Rust,
     Python,
@@ -52,6 +59,7 @@ pub struct RustSymbolCollector {
     parser: Parser,
     structs: Vec<String>,
     enums: Vec<String>,
+    traits: Vec<String>,
     functions_with_params: Vec<(String, Vec<(String, String)>)>, // (function_name, [(param_name, param_type)])
     explicit_types: Vec<String>, // Types used in explicit type annotations like `let x: Type = ...`
     called_function_names: Vec<String>, // Names of functions that are called in the code
@@ -64,6 +72,7 @@ impl std::fmt::Debug for RustSymbolCollector {
         f.debug_struct("RustSymbolCollector")
             .field("structs", &self.structs)
             .field("enums", &self.enums)
+            .field("traits", &self.traits)
             .field("functions_with_params", &self.functions_with_params)
             .field("explicit_types", &self.explicit_types)
             .field("called_function_names", &self.called_function_names)
@@ -82,6 +91,7 @@ impl SymbolCollector for RustSymbolCollector {
             parser,
             structs: Vec::new(),
             enums: Vec::new(),
+            traits: Vec::new(),
             functions_with_params: Vec::new(),
             explicit_types: Vec::new(),
             called_function_names: Vec::new(),
@@ -89,15 +99,37 @@ impl SymbolCollector for RustSymbolCollector {
         })
     }
 
-    fn get_all_symbols(&self) -> Vec<String> {
+    fn get_all_symbols(&self, symbol_type: SymbolType) -> Vec<String> {
         let mut all = Vec::new();
-        all.extend(
-            self.functions_with_params
-                .iter()
-                .map(|(name, _)| name.clone()),
-        );
-        all.extend(self.structs.iter().cloned());
-        all.extend(self.enums.iter().cloned());
+        match symbol_type {
+            SymbolType::All => {
+                all.extend(
+                    self.functions_with_params
+                        .iter()
+                        .map(|(name, _)| name.clone()),
+                );
+                all.extend(self.structs.iter().cloned());
+                all.extend(self.enums.iter().cloned());
+                all.extend(self.traits.iter().cloned());
+                all.extend(self.explicit_types.iter().cloned());
+                all.extend(self.called_function_names.iter().cloned());
+                all.extend(self.macro_calls.iter().cloned());
+            }
+            SymbolType::Defined => {
+                all.extend(
+                    self.functions_with_params
+                        .iter()
+                        .map(|(name, _)| name.clone()),
+                );
+                all.extend(self.structs.iter().cloned());
+                all.extend(self.enums.iter().cloned());
+                all.extend(self.traits.iter().cloned());
+            }
+            SymbolType::Called => {
+                all.extend(self.called_function_names.iter().cloned());
+                all.extend(self.macro_calls.iter().cloned());
+            }
+        }
         all
     }
 
@@ -116,7 +148,8 @@ impl SymbolCollector for RustSymbolCollector {
 impl RustSymbolCollector {
     // collect_symbols is a helper to get all the symbols relevant to Rust.
     fn collect_symbols(&mut self, node: Node, source: &str, tree: &tree_sitter::Tree) {
-        println!("Node kind: {}", node.kind());
+        // TODO: make this debug or trace level.
+        //println!("Node kind: {}", node.kind());
         match node.kind() {
             "function_item" => {
                 // Find the identifier (function name) in the function
@@ -140,6 +173,16 @@ impl RustSymbolCollector {
                     self.enums.push(ident);
                 } else {
                     println!("No enum identifier found in enum_item node");
+                }
+            }
+            "trait_item" => {
+                println!("Found trait_item node!");
+                // Find the identifier (trait name) in the trait
+                if let Some(ident) = self.find_identifier_in_node(node, source, tree) {
+                    println!("Found trait identifier: {}", ident);
+                    self.traits.push(ident);
+                } else {
+                    println!("No trait identifier found in trait_item node");
                 }
             }
             "let_declaration" => {
@@ -323,6 +366,10 @@ impl RustSymbolCollector {
 /// Simple function to demonstrate the parser
 pub fn demo_parser() -> Result<(), String> {
     let sample_code = r#"
+        pub trait Display {
+            fn display(&self) -> String;
+        }
+
         pub enum Status {
             Active,
             Inactive,
@@ -333,17 +380,18 @@ pub fn demo_parser() -> Result<(), String> {
             age: u32,
         }
 
-        pub enum Status {
-            Active,
-            Inactive,
-        }
-
         pub fn create_user(name: String, age: u32) -> User {
             User { name, age }
         }
 
         pub fn get_user_age(user: &User) -> u32 {
             user.age
+        }
+
+        impl Display for User {
+            fn display(&self) -> String {
+                format!("User: {} ({})", self.name, self.age)
+            }
         }
     "#;
 
@@ -356,10 +404,14 @@ pub fn demo_parser() -> Result<(), String> {
     println!("Functions with params: {:?}", symbols.functions_with_params);
     println!("Structs: {:?}", symbols.structs);
     println!("Enums: {:?}", symbols.enums);
+    println!("Traits: {:?}", symbols.traits);
     println!("Explicit types: {:?}", symbols.explicit_types);
     println!("Called function names: {:?}", symbols.called_function_names);
     println!("Macro calls: {:?}", symbols.macro_calls);
-    println!("All symbols: {:?}", symbols.get_all_symbols());
+    println!(
+        "All symbols: {:?}",
+        symbols.get_all_symbols(SymbolType::All)
+    );
 
     Ok(())
 }
@@ -371,6 +423,10 @@ mod tests {
     #[test]
     fn test_parse_rust_code() {
         let sample_code = r#"
+            pub trait Geometry {
+                fn area(&self) -> f64;
+                fn perimeter(&self) -> f64;
+            }
 
             pub enum Status {
                 Active,
@@ -400,6 +456,7 @@ mod tests {
         assert_eq!(collector.functions_with_params.len(), 1);
         assert_eq!(collector.functions_with_params[0].0, "distance");
         assert_eq!(collector.enums, vec!["Status"]);
+        assert_eq!(collector.traits, vec!["Geometry"]);
         assert!(collector.explicit_types.contains(&"&Point".to_string()));
         assert!(
             collector
@@ -423,5 +480,6 @@ mod tests {
         assert_eq!(collector.functions_with_params.len(), 0);
         assert_eq!(collector.structs.len(), 0);
         assert_eq!(collector.enums.len(), 0);
+        assert_eq!(collector.traits.len(), 0);
     }
 }

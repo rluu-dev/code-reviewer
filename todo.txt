@@ -1,5 +1,8 @@
 # Pulling in references
-- Build out mapper of references/types/function definitions to relevant files of context
+- Build out indexer of references/types/function definitions to relevant files of context
+    - We can maybe extend this parser or embed this parser into an indexer
+    - We should parse out everything for every file since it's "cheap"
+    - Need normalization helpers for tokens here
     - Start from coarse context: whole file
     - Later on, pull specific start and end indexes - maybe using the parser too 
 - Build out way to pull in references from other files using grep or similar approaches
