@@ -64,6 +64,7 @@ pub struct RustSymbolCollector {
     explicit_types: Vec<String>, // Types used in explicit type annotations like `let x: Type = ...`
     called_function_names: Vec<String>, // Names of functions that are called in the code
     macro_calls: Vec<String>,    // Names of macros that are called like println!, format!, etc.
+    modules: Vec<String>,        // Module names
 }
 
 // Custom implementation hiding the parser
@@ -77,6 +78,7 @@ impl std::fmt::Debug for RustSymbolCollector {
             .field("explicit_types", &self.explicit_types)
             .field("called_function_names", &self.called_function_names)
             .field("macro_calls", &self.macro_calls)
+            .field("modules", &self.modules)
             .finish()
     }
 }
@@ -96,6 +98,7 @@ impl SymbolCollector for RustSymbolCollector {
             explicit_types: Vec::new(),
             called_function_names: Vec::new(),
             macro_calls: Vec::new(),
+            modules: Vec::new(),
         })
     }
 
@@ -148,15 +151,63 @@ impl SymbolCollector for RustSymbolCollector {
 impl RustSymbolCollector {
     // collect_symbols is a helper to get all the symbols relevant to Rust.
     fn collect_symbols(&mut self, node: Node, source: &str, tree: &tree_sitter::Tree) {
-        // TODO: make this debug or trace level.
-        //println!("Node kind: {}", node.kind());
+        self.collect_symbols_with_context(node, source, tree, &mut Vec::new());
+    }
+
+    // collect_symbols_with_context tracks the context hierarchy while collecting symbols
+    fn collect_symbols_with_context(
+        &mut self,
+        node: Node,
+        source: &str,
+        tree: &tree_sitter::Tree,
+        context_stack: &mut Vec<String>,
+    ) {
+        let current_context = if context_stack.is_empty() {
+            "".to_string()
+        } else {
+            context_stack.join("::")
+        };
+
         match node.kind() {
+            "mod_item" => {
+                if let Some(ident) = self.find_identifier_in_node(node, source, tree) {
+                    self.modules.push(ident.clone());
+                    context_stack.push(ident);
+                    // Recursively visit children with updated context
+                    for child in node.children(&mut tree.walk()) {
+                        self.collect_symbols_with_context(child, source, tree, context_stack);
+                    }
+                    context_stack.pop();
+                    return;
+                }
+            }
+            "impl_item" => {
+                // Handle impl blocks - could be impl Type or impl Trait for Type
+                let impl_context = self.extract_impl_context(node, source, tree);
+                context_stack.push(impl_context);
+
+                // Recursively visit children with updated context
+                for child in node.children(&mut tree.walk()) {
+                    self.collect_symbols_with_context(child, source, tree, context_stack);
+                }
+                context_stack.pop();
+                return;
+            }
             "function_item" => {
                 // Find the identifier (function name) in the function
                 if let Some(ident) = self.find_identifier_in_node(node, source, tree) {
                     // Collect function parameters
                     let params = self.collect_function_parameters(node, source, tree);
-                    self.functions_with_params.push((ident, params));
+
+                    // Create the full context path for the function
+                    let full_function_name = if current_context.is_empty() {
+                        ident
+                    } else {
+                        format!("{}::{}", current_context, ident)
+                    };
+
+                    self.functions_with_params
+                        .push((full_function_name, params));
                 }
             }
             "struct_item" => {
@@ -166,23 +217,15 @@ impl RustSymbolCollector {
                 }
             }
             "enum_item" => {
-                println!("Found enum_item node!");
                 // Find the identifier (enum name) in the enum
                 if let Some(ident) = self.find_identifier_in_node(node, source, tree) {
-                    println!("Found enum identifier: {}", ident);
                     self.enums.push(ident);
-                } else {
-                    println!("No enum identifier found in enum_item node");
                 }
             }
             "trait_item" => {
-                println!("Found trait_item node!");
                 // Find the identifier (trait name) in the trait
                 if let Some(ident) = self.find_identifier_in_node(node, source, tree) {
-                    println!("Found trait identifier: {}", ident);
                     self.traits.push(ident);
-                } else {
-                    println!("No trait identifier found in trait_item node");
                 }
             }
             "let_declaration" => {
@@ -208,7 +251,35 @@ impl RustSymbolCollector {
 
         // Recursively visit all children
         for child in node.children(&mut tree.walk()) {
-            self.collect_symbols(child, source, tree);
+            self.collect_symbols_with_context(child, source, tree, context_stack);
+        }
+    }
+
+    // extract_impl_context extracts the context from an impl block
+    fn extract_impl_context(&self, node: Node, source: &str, tree: &tree_sitter::Tree) -> String {
+        let mut context_parts = Vec::new();
+
+        for child in node.children(&mut tree.walk()) {
+            match child.kind() {
+                "trait_bounds" => {
+                    // This is an impl Trait for Type
+                    if let Some(trait_name) = self.find_identifier_in_node(child, source, tree) {
+                        context_parts.push(trait_name);
+                    }
+                }
+                "type_identifier" => {
+                    // This is the type being implemented
+                    let type_name = child.utf8_text(source.as_bytes()).unwrap();
+                    context_parts.push(type_name.to_string());
+                }
+                _ => {}
+            }
+        }
+
+        if context_parts.is_empty() {
+            "impl".to_string()
+        } else {
+            context_parts.join("::")
         }
     }
 
@@ -469,6 +540,69 @@ mod tests {
                 .contains(&"powi".to_string())
         );
         assert!(collector.macro_calls.contains(&"println".to_string()));
+    }
+
+    #[test]
+    fn test_parse_rust_code_with_context() {
+        let sample_code = r#"
+            mod geometry {
+                pub trait Shape {
+                    fn area(&self) -> f64;
+                }
+
+                pub struct Circle {
+                    radius: f64,
+                }
+
+                impl Shape for Circle {
+                    fn area(&self) -> f64 {
+                        std::f64::consts::PI * self.radius * self.radius
+                    }
+                }
+
+                impl Circle {
+                    pub fn new(radius: f64) -> Self {
+                        Circle { radius }
+                    }
+                }
+            }
+
+            mod utils {
+                pub fn calculate_distance(p1: (f64, f64), p2: (f64, f64)) -> f64 {
+                    let dx = p2.0 - p1.0;
+                    let dy = p2.1 - p1.1;
+                    (dx * dx + dy * dy).sqrt()
+                }
+            }
+        "#;
+
+        let collector_type = SymbolCollectorType::from_extension("rs").unwrap();
+        let mut collector = collector_type.new_collector().unwrap();
+        collector.parse(sample_code).unwrap();
+
+        println!("Enhanced context test - Symbols: {:?}", collector);
+
+        // Test basic symbols
+        assert_eq!(collector.traits, vec!["Shape"]);
+        assert_eq!(collector.structs, vec!["Circle"]);
+        assert_eq!(collector.functions_with_params.len(), 3); // area, new, calculate_distance
+
+        // Test context paths in function names
+        let function_names: Vec<&str> = collector
+            .functions_with_params
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect();
+        assert!(function_names.contains(&"geometry::Shape::Circle::area"));
+        assert!(function_names.contains(&"geometry::Circle::new"));
+        assert!(function_names.contains(&"utils::calculate_distance"));
+
+        // Test called functions
+        assert!(
+            collector
+                .called_function_names
+                .contains(&"sqrt".to_string())
+        );
     }
 
     #[test]
