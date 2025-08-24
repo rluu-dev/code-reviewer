@@ -17,3 +17,6 @@ chrono = { version = "0.4", features = ["serde"] }
 tree-sitter = "0.24"
 tree-sitter-rust = "0.23"
 syn = { version = "2.0", features = ["full", "visit"] }
+
+[dev-dependencies]
+tempfile = "3.0"

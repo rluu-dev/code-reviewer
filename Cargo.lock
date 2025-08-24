@@ -235,6 +235,7 @@ dependencies = [
  "serde",
  "serde_json",
  "syn",
+ "tempfile",
  "tokio",
  "tree-sitter",
  "tree-sitter-rust",

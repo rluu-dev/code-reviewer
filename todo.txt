@@ -1,8 +1,10 @@
 # Pulling in references
-- Support integration with the context puller so we can pull all the context that matches called items.
 - Support pulling symbols for functions so that it's tied to the namespace, module, or impl
 - Cache the symbols into sqlite or rocksdb or smth like that
 - Build out additional parsers for other languages: Python, Typescript, Go in that order
+
+# Reviewer
+- Prompt engineer to reduce hallucinations since it's giving unhelpful
 
 # UX and usability
 
