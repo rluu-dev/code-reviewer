@@ -1,7 +1,8 @@
-use code_reviewer::{config, git, llm, reviewer, segmenter};
+use code_reviewer::{config, git, indexer, llm, reviewer, segmenter};
 use llm::OpenAIClient;
 use reviewer::Reviewer;
 use segmenter::get_segmented_file_changes;
+use std::path::Path;
 use std::time::Instant;
 
 // print_line_entries pretty prints the diff result.
@@ -62,8 +63,19 @@ async fn main() -> Result<(), String> {
     let config_duration = config_start.elapsed();
 
     println!(
-        "=== Code Review Changes ({:?}) - {:?} ===",
+        "=== Configuring Code Reviewer ({:?}) - {:?} ===",
         diff_result.change_type, config_duration
+    );
+
+    println!("=== Indexing Symbols ===");
+    let indexing_start = Instant::now();
+    let mut indexer = indexer::Indexer::new();
+    indexer.index_files(&Path::new("./src"))?;
+    let indexing_duration = indexing_start.elapsed();
+    println!("Symbols indexed: {:?}", indexer.file_to_symbols);
+    println!(
+        "=== Indexing Symbols Complete - {:?} ===",
+        indexing_duration
     );
 
     if diff_result.entries.is_empty() {

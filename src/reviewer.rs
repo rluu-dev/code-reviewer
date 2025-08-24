@@ -22,6 +22,8 @@ Language Context:
 - Determine the programming language based on the file extension.
 - Apply that language’s official style guide and best practices.
 - If unsure about the language, state your assumption before giving feedback.
+- Only use features in the language that actually exist in the language.
+- Be idiomatic as possible as if you're the expert in that language.
 
 Feedback Types:
 - issue: A bug, security risk, or logic flaw.

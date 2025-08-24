@@ -8,8 +8,8 @@ use crate::parser::{RustSymbolCollector, SymbolCollector, SymbolCollectorType, S
 // to their respective files and can also be used to find which symbols all files
 // contain.
 pub struct Indexer {
-    symbol_to_file: HashMap<String, String>,
-    file_to_symbols: HashMap<String, Vec<String>>,
+    pub symbol_to_file: HashMap<String, String>,
+    pub file_to_symbols: HashMap<String, Vec<String>>,
     collectors: HashMap<SymbolCollectorType, RustSymbolCollector>,
 }
 
@@ -62,34 +62,10 @@ impl Indexer {
         let extension =
             get_extension_from_path(file_path).ok_or("Failed to get extension from path")?;
 
-        if let Ok(collector_type) = SymbolCollectorType::from_extension(&extension) {
-            match collector_type.new_collector() {
-                Ok(collector) => {
-                    if !self.collectors.contains_key(&collector_type) {
-                        self.add_collector(collector_type, collector);
-                    }
-                }
-                Err(_) => {
-                    println!(
-                        "Skipping unsupported file type with extension {}: {}",
-                        extension, file_path
-                    );
-                    return Ok(());
-                }
-            }
-        } else {
-            println!(
-                "Skipping unsupported file type with extension {}: {}",
-                extension, file_path
-            );
-            return Ok(());
-        }
-
         let collector_type = SymbolCollectorType::from_extension(&extension)?;
-        let collector = self
-            .collectors
-            .get_mut(&collector_type)
-            .ok_or("Failed to get collector")?;
+
+        // Create a new collector for each file to avoid symbol pollution
+        let mut collector = collector_type.new_collector()?;
         collector.parse(&file_content)?;
 
         for symbol in collector.get_all_symbols(SymbolType::Defined) {
@@ -290,6 +266,64 @@ mod tests {
 
         println!("\nTotal symbols indexed: {}", indexer.symbol_to_file.len());
         println!("Total files indexed: {}", indexer.file_to_symbols.len());
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_index_files_with_nonexistent_dir() {
+        let mut indexer = Indexer::new();
+        let result = indexer.index_files(Path::new("nonexistent_dir"));
+        assert!(result.is_err(), "Should fail when directory doesn't exist");
+    }
+
+    #[test]
+    fn test_different_files_have_different_symbols() -> Result<(), String> {
+        let mut indexer = Indexer::new();
+
+        // Index two different files
+        indexer.index_file("testdata/rust/different_symbols1.rs")?;
+        indexer.index_file("testdata/rust/different_symbols2.rs")?;
+
+        // Get symbols from each file
+        let different_symbols1_symbols = indexer
+            .file_to_symbols
+            .get("testdata/rust/different_symbols1.rs")
+            .expect("Different symbols 1 file should have symbols");
+        let different_symbols2_symbols = indexer
+            .file_to_symbols
+            .get("testdata/rust/different_symbols2.rs")
+            .expect("Different symbols 2 file should have symbols");
+
+        // Verify they have different symbols
+        assert_ne!(
+            different_symbols1_symbols, different_symbols2_symbols,
+            "Different files should have different symbols"
+        );
+
+        // Verify no symbol overlap (they should be completely different)
+        let different_symbols1_set: std::collections::HashSet<_> =
+            different_symbols1_symbols.iter().collect();
+        let different_symbols2_set: std::collections::HashSet<_> =
+            different_symbols2_symbols.iter().collect();
+        let intersection: std::collections::HashSet<_> = different_symbols1_set
+            .intersection(&different_symbols2_set)
+            .collect();
+
+        assert!(
+            intersection.is_empty(),
+            "Different files should not share symbols: {:?}",
+            intersection
+        );
+
+        println!(
+            "Different symbols 1 file symbols: {:?}",
+            different_symbols1_symbols
+        );
+        println!(
+            "Different symbols 2 file symbols: {:?}",
+            different_symbols2_symbols
+        );
 
         Ok(())
     }
