@@ -154,7 +154,21 @@ impl Reviewer {
         let contents = fs::read_to_string(&file_change.file_path)
             .map_err(|e| format!("Failed to read file: {}", e))?;
         formatted.push_str(&contents);
-        // TODO: consider adding related files to waht was changed.
+
+        // Add context files for additional context, deduplicating with the main file
+        if !file_change.context_file_paths.is_empty() {
+            formatted.push_str("\nContext files for additional context:\n");
+            file_change
+                .context_file_paths
+                .iter()
+                .filter(|&&ref context_file| context_file != &file_change.file_path)
+                .filter_map(|context_file| {
+                    fs::read_to_string(context_file)
+                        .map(|contents| format!("--- {} ---\n{}\n", context_file, contents))
+                        .ok()
+                })
+                .for_each(|context_content| formatted.push_str(&context_content));
+        }
 
         if !file_change.changes.modified_changes.is_empty() {
             formatted.push_str("\nModified Lines:\n");

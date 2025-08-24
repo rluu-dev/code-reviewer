@@ -2,14 +2,23 @@ use code_reviewer::{config, git, indexer, llm, reviewer, segmenter};
 use llm::OpenAIClient;
 use reviewer::Reviewer;
 use segmenter::get_segmented_file_changes;
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::Instant;
 
 // print_line_entries pretty prints the diff result.
-fn print_line_entries(diff_result: &git::DiffResult) {
-    let file_changes = get_segmented_file_changes(diff_result);
+fn print_line_entries(diff_result: &git::DiffResult, symbol_to_file: &HashMap<String, String>) {
+    let file_changes = get_segmented_file_changes(symbol_to_file, diff_result);
     for file_change in file_changes {
         println!("\nFile: {}", file_change.file_path);
+
+        // Display context files
+        if !file_change.context_file_paths.is_empty() {
+            println!(
+                "  Context files: {}",
+                file_change.context_file_paths.join(", ")
+            );
+        }
 
         // Display reviewable changes
         if !file_change.changes.modified_changes.is_empty() {
@@ -85,13 +94,13 @@ async fn main() -> Result<(), String> {
 
     // Local Display Phase
     let display_start = Instant::now();
-    print_line_entries(&diff_result);
+    print_line_entries(&diff_result, &indexer.symbol_to_file);
     let display_duration = display_start.elapsed();
     println!("\n=== Local Display Complete - {:?} ===", display_duration);
 
     // Segmentation Phase
     let segment_start = Instant::now();
-    let file_changes = get_segmented_file_changes(&diff_result);
+    let file_changes = get_segmented_file_changes(&indexer.symbol_to_file, &diff_result);
     let segment_duration = segment_start.elapsed();
 
     // LLM Review Phase
