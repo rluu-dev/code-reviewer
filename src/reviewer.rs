@@ -333,8 +333,8 @@ mod tests {
     use super::*;
     use crate::git::{LineChange, LineChangeType};
     use crate::segmenter::SegmentedLineChanges;
-    use tempfile::tempdir;
     use std::fs;
+    use tempfile::tempdir;
 
     fn create_test_file(dir: &tempfile::TempDir, filename: &str, content: &str) -> String {
         let file_path = dir.path().join(filename);
@@ -366,7 +366,11 @@ mod tests {
         }
     }
 
-    fn create_line_change(line_number: u32, content: &str, change_type: LineChangeType) -> LineChange {
+    fn create_line_change(
+        line_number: u32,
+        content: &str,
+        change_type: LineChangeType,
+    ) -> LineChange {
         LineChange {
             line_number,
             content: content.to_string(),
@@ -377,8 +381,12 @@ mod tests {
     #[test]
     fn test_format_single_file_for_review_basic() -> Result<(), String> {
         let temp_dir = tempdir().unwrap();
-        let main_file = create_test_file(&temp_dir, "main.rs", "fn main() {\n    println!(\"Hello\");\n}");
-        
+        let main_file = create_test_file(
+            &temp_dir,
+            "main.rs",
+            "fn main() {\n    println!(\"Hello\");\n}",
+        );
+
         let file_changes = create_file_changes(
             main_file.clone(),
             vec![],
@@ -386,12 +394,12 @@ mod tests {
         );
 
         let result = Reviewer::format_single_file_for_review(&file_changes)?;
-        
+
         assert!(result.contains("File:"));
         assert!(result.contains("fn main()"));
         assert!(result.contains("println!(\"Hello\")"));
         assert!(!result.contains("Context files for additional context:"));
-        
+
         Ok(())
     }
 
@@ -399,9 +407,17 @@ mod tests {
     fn test_format_single_file_for_review_with_context_files() -> Result<(), String> {
         let temp_dir = tempdir().unwrap();
         let main_file = create_test_file(&temp_dir, "main.rs", "fn main() {\n    calculate();\n}");
-        let context_file1 = create_test_file(&temp_dir, "calculator.rs", "fn calculate() -> i32 {\n    42\n}");
-        let context_file2 = create_test_file(&temp_dir, "utils.rs", "fn helper() {\n    // helper function\n}");
-        
+        let context_file1 = create_test_file(
+            &temp_dir,
+            "calculator.rs",
+            "fn calculate() -> i32 {\n    42\n}",
+        );
+        let context_file2 = create_test_file(
+            &temp_dir,
+            "utils.rs",
+            "fn helper() {\n    // helper function\n}",
+        );
+
         let file_changes = create_file_changes(
             main_file.clone(),
             vec![context_file1.clone(), context_file2.clone()],
@@ -409,7 +425,7 @@ mod tests {
         );
 
         let result = Reviewer::format_single_file_for_review(&file_changes)?;
-        
+
         assert!(result.contains("File:"));
         assert!(result.contains("fn main()"));
         assert!(result.contains("Context files for additional context:"));
@@ -418,7 +434,7 @@ mod tests {
         assert!(result.contains("fn calculate() -> i32"));
         assert!(result.contains("utils.rs"));
         assert!(result.contains("fn helper()"));
-        
+
         Ok(())
     }
 
@@ -426,7 +442,7 @@ mod tests {
     fn test_format_single_file_for_review_deduplicates_main_file() -> Result<(), String> {
         let temp_dir = tempdir().unwrap();
         let main_file = create_test_file(&temp_dir, "main.rs", "fn main() {\n    calculate();\n}");
-        
+
         let file_changes = create_file_changes(
             main_file.clone(),
             vec![main_file.clone()], // Include main file in context files
@@ -434,24 +450,28 @@ mod tests {
         );
 
         let result = Reviewer::format_single_file_for_review(&file_changes)?;
-        
+
         // Should only show the main file content once
         let main_file_occurrences = result.matches("fn main()").count();
         assert_eq!(main_file_occurrences, 1);
-        
+
         Ok(())
     }
 
     #[test]
     fn test_format_single_file_for_review_with_changes() -> Result<(), String> {
         let temp_dir = tempdir().unwrap();
-        let main_file = create_test_file(&temp_dir, "main.rs", "fn main() {\n    println!(\"Hello\");\n}");
-        
+        let main_file = create_test_file(
+            &temp_dir,
+            "main.rs",
+            "fn main() {\n    println!(\"Hello\");\n}",
+        );
+
         let added_change = create_line_change(2, "    let x = 42;", LineChangeType::Added);
         let removed_change = create_line_change(1, "    // old comment", LineChangeType::Removed);
         let modified_old = create_line_change(3, "    old_function();", LineChangeType::Removed);
         let modified_new = create_line_change(3, "    new_function();", LineChangeType::Added);
-        
+
         let file_changes = create_file_changes(
             main_file.clone(),
             vec![],
@@ -463,7 +483,7 @@ mod tests {
         );
 
         let result = Reviewer::format_single_file_for_review(&file_changes)?;
-        
+
         assert!(result.contains("Added Lines:"));
         assert!(result.contains("Line 2: +     let x = 42;"));
         assert!(result.contains("Removed Lines:"));
@@ -471,16 +491,20 @@ mod tests {
         assert!(result.contains("Modified Lines:"));
         assert!(result.contains("Line 3: -     old_function();"));
         assert!(result.contains("Line 3: +     new_function();"));
-        
+
         Ok(())
     }
 
     #[test]
     fn test_format_single_file_for_review_handles_missing_context_files() -> Result<(), String> {
         let temp_dir = tempdir().unwrap();
-        let main_file = create_test_file(&temp_dir, "main.rs", "fn main() {\n    println!(\"Hello\");\n}");
+        let main_file = create_test_file(
+            &temp_dir,
+            "main.rs",
+            "fn main() {\n    println!(\"Hello\");\n}",
+        );
         let non_existent_file = "non_existent.rs".to_string();
-        
+
         let file_changes = create_file_changes(
             main_file.clone(),
             vec![non_existent_file],
@@ -488,19 +512,23 @@ mod tests {
         );
 
         let result = Reviewer::format_single_file_for_review(&file_changes)?;
-        
+
         // Should still succeed and show main file content
         assert!(result.contains("fn main()"));
         assert!(result.contains("println!(\"Hello\")"));
-        
+
         Ok(())
     }
 
     #[test]
     fn test_format_single_file_for_review_empty_context_files() -> Result<(), String> {
         let temp_dir = tempdir().unwrap();
-        let main_file = create_test_file(&temp_dir, "main.rs", "fn main() {\n    println!(\"Hello\");\n}");
-        
+        let main_file = create_test_file(
+            &temp_dir,
+            "main.rs",
+            "fn main() {\n    println!(\"Hello\");\n}",
+        );
+
         let file_changes = create_file_changes(
             main_file.clone(),
             vec![], // Empty context files
@@ -508,10 +536,10 @@ mod tests {
         );
 
         let result = Reviewer::format_single_file_for_review(&file_changes)?;
-        
+
         assert!(result.contains("fn main()"));
         assert!(!result.contains("Context files for additional context:"));
-        
+
         Ok(())
     }
 
@@ -533,51 +561,52 @@ mod tests {
             "utils.rs",
             "pub fn helper(value: i32) {\n    println!(\"Value: {}\", value);\n}",
         );
-        
-        let added_change = create_line_change(5, "    let result = calculate(5);", LineChangeType::Added);
+
+        let added_change =
+            create_line_change(5, "    let result = calculate(5);", LineChangeType::Added);
         let removed_change = create_line_change(4, "    // old code", LineChangeType::Removed);
-        
+
         let file_changes = create_file_changes(
             main_file.clone(),
             vec![calculator_file.clone(), utils_file.clone()],
-            create_segmented_changes(
-                vec![added_change],
-                vec![removed_change],
-                vec![],
-            ),
+            create_segmented_changes(vec![added_change], vec![removed_change], vec![]),
         );
 
         let result = Reviewer::format_single_file_for_review(&file_changes)?;
-        
+
         // Check main file content
         assert!(result.contains("use calculator::calculate"));
         assert!(result.contains("use utils::helper"));
-        
+
         // Check context files - use more flexible assertions
         assert!(result.contains("calculator.rs"));
         assert!(result.contains("pub fn calculate(x: i32) -> i32"));
         assert!(result.contains("utils.rs"));
         assert!(result.contains("pub fn helper(value: i32)"));
-        
+
         // Check changes
         assert!(result.contains("Added Lines:"));
         assert!(result.contains("Line 5: +     let result = calculate(5);"));
         assert!(result.contains("Removed Lines:"));
         assert!(result.contains("Line 4: -     // old code"));
-        
+
         Ok(())
     }
 
     #[test]
     fn test_format_single_file_for_review_file_read_error_handling() -> Result<(), String> {
         let temp_dir = tempdir().unwrap();
-        let main_file = create_test_file(&temp_dir, "main.rs", "fn main() {\n    println!(\"Hello\");\n}");
-        
+        let main_file = create_test_file(
+            &temp_dir,
+            "main.rs",
+            "fn main() {\n    println!(\"Hello\");\n}",
+        );
+
         // Create a file that can't be read (directory)
         let unreadable_file = temp_dir.path().join("subdir");
         fs::create_dir(&unreadable_file).unwrap();
         let unreadable_file_str = unreadable_file.to_string_lossy().to_string();
-        
+
         let file_changes = create_file_changes(
             main_file.clone(),
             vec![unreadable_file_str],
@@ -585,11 +614,11 @@ mod tests {
         );
 
         let result = Reviewer::format_single_file_for_review(&file_changes)?;
-        
+
         // Should still succeed and show main file content
         assert!(result.contains("fn main()"));
         assert!(result.contains("println!(\"Hello\")"));
-        
+
         Ok(())
     }
 
@@ -601,7 +630,7 @@ mod tests {
             "main.rs",
             "// 🚀 Rocket function\nfn main() {\n    println!(\"🚀 Hello, 世界!\");\n}",
         );
-        
+
         let file_changes = create_file_changes(
             main_file.clone(),
             vec![],
@@ -609,10 +638,10 @@ mod tests {
         );
 
         let result = Reviewer::format_single_file_for_review(&file_changes)?;
-        
+
         assert!(result.contains("🚀 Rocket function"));
         assert!(result.contains("🚀 Hello, 世界!"));
-        
+
         Ok(())
     }
 }
