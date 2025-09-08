@@ -2,7 +2,10 @@
 
 use std::collections::VecDeque;
 
+const DEFAULT_MAX_LOGS: usize = 100;
+
 pub enum LogLevel {
+    Trace,
     Debug,
     Info,
     Warning,
@@ -46,5 +49,5 @@ impl Logger {
 }
 
 pub fn create_default_logger() -> Logger {
-    Logger::new(100)
+    Logger::new(DEFAULT_MAX_LOGS)
 }

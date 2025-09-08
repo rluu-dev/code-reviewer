@@ -26,6 +26,9 @@ pub struct Config {
     /// If not provided or empty, uses the default template.
     #[arg(short = 't', long = "commit-template-file")]
     pub commit_template_file: Option<PathBuf>,
+    /// Enable verbose output with detailed timing, indexing information, and debug details.
+    #[arg(short = 'v', long = "verbose", default_value_t = false)]
+    pub verbose: bool,
 }
 
 impl Config {
@@ -37,12 +40,31 @@ impl Config {
     pub fn get_commit_template(&self) -> Result<String, String> {
         match &self.commit_template_file {
             Some(file_path) => {
+                // Validate path to prevent directory traversal attacks
+                let canonical_path = file_path
+                    .canonicalize()
+                    .map_err(|e| format!("Invalid commit template file path: {}", e))?;
+
+                // Ensure the file is within the current directory or subdirectories
+                let current_dir = std::env::current_dir()
+                    .map_err(|e| format!("Failed to get current directory: {}", e))?;
+                let current_dir_canonical = current_dir
+                    .canonicalize()
+                    .map_err(|e| format!("Failed to canonicalize current directory: {}", e))?;
+
+                if !canonical_path.starts_with(&current_dir_canonical) {
+                    return Err(format!(
+                        "Commit template file must be within the current directory: {}",
+                        file_path.display()
+                    ));
+                }
+
                 if file_path.exists() {
                     fs::read_to_string(file_path)
                         .map_err(|e| format!("Failed to read commit template file: {}", e))
                 } else {
                     Err(format!(
-                        "Commit template file does not exist: {}",
+                        "Commit template file does not exist: {}. Please check the file path or provide a different template file.",
                         file_path.display()
                     ))
                 }
