@@ -168,8 +168,6 @@ async fn main() -> Result<(), String> {
             );
 
             // Display Results Phase
-            let display_results_start = Instant::now();
-
             // Print structured results
             for result in &review_results {
                 println!("\n📁 File: {}", result.file_path);
@@ -226,23 +224,6 @@ async fn main() -> Result<(), String> {
                     }
                 }
             }
-            let display_results_duration = display_results_start.elapsed();
-
-            // Formatted Review Phase
-            let format_start = Instant::now();
-            verbose_println_with_timing(
-                verbose,
-                "\n=== Formatted Review (Display) ===",
-                display_results_duration,
-            );
-            let formatted_review = Reviewer::format_review_results(&review_results);
-            let format_duration = format_start.elapsed();
-            println!("{}", formatted_review);
-            verbose_println_with_timing(
-                verbose,
-                "\n=== Formatted Review Complete ===",
-                format_duration,
-            );
 
             // JSON Save Phase
             let save_start = Instant::now();

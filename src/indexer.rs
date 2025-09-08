@@ -40,10 +40,8 @@ impl Indexer {
             let entry_path = entry.path();
 
             if entry_path.is_dir() {
-                println!("Directory: {}", entry_path.display());
                 self.index_files(&entry_path)?; // Recursive call for subdirectories
             } else {
-                println!("File: {}", entry_path.display());
                 // Only process files with supported extensions
                 if let Some(file_path_str) = entry_path.to_str() {
                     if let Err(e) = self.index_file(file_path_str) {
